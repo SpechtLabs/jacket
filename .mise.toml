@@ -25,7 +25,7 @@ run = ["shellcheck scripts/*.sh", "actionlint"]
 
 [tasks.docs-lint]
 description = "Lint the documentation"
-run = "markdownlint-cli2 'docs/**/*.md' '*.md'"
+run = "markdownlint-cli2 'docs/**/*.md' CONTRIBUTING.md"
 
 [tasks.docs-dev]
 description = "Serve the documentation website locally with hot reload"

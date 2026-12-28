@@ -1,4 +1,10 @@
-# jacket: interface design
+---
+title: The interface
+icon: mdi:palette
+order: 6
+createTime: 2026/12/28 22:31:21
+permalink: /understanding/interface/
+---
 
 Status: proposal. A Mac app in Swift and SwiftUI for macOS 26. It reads the library sleeve keeps (FLAC, MP3, Opus, AAC, ALAC) and puts a chosen part of it on an iPod classic, converting as it copies: FLAC to Apple Lossless, Opus to AAC, MP3 and AAC as they are. A picture of the window states is in [prototype/index.html](prototype/index.html). It's a mock drawn in HTML; the app uses system controls.
 

@@ -1,56 +1,62 @@
+<div align="center">
+
+<img src="docs/.vuepress/public/images/jacket.svg" width="150" alt="">
+
 # jacket
 
-Puts a music library on an iPod classic (2007 to 2009, USB product 1261) without Finder or Music.
-This package is the part without an interface: libraries and a command-line tool.
+**Your own music library, on an iPod classic.**
 
-It writes to an iPod only after signing the iPod's own database in memory and getting the very same bytes.
-No real iPod has been written to yet.
+A Mac app that converts, copies and syncs, without Finder or Music.
 
-| Target | Does |
+[Your first sync](docs/getting-started/first-sync.md) · [Install](docs/guides/install.md) · [Documentation](docs/README.md)
+
+</div>
+
+The iPod classic still sounds good, holds 160 GB and never asks for a subscription. Getting a FLAC library onto one is the annoying part: convert everything into a second folder, add that to Music, let Finder sync, and do it again for each new album.
+
+jacket is one app for all of it. Point it at your music folder, tick what you want to take along, and press Sync.
+
+> [!WARNING]
+> jacket is new. Its database code has been checked against libgpod and interrupted at every step, but only on disk images, never on a real iPod. Try it with an iPod whose music you also have somewhere else.
+
+## What you can rely on
+
+**You see it before it happens.** The app lists every album it will add, remove or update, with the reason. Songs that jacket didn't put on the iPod stay there unless you say otherwise.
+
+**You can pull the cable.** The iPod has a complete database at every moment. After an interruption it plays what made it, and the next sync carries on from there.
+
+**Lossless stays lossless.** FLAC becomes Apple Lossless with the same audio, bit for bit. MP3 and AAC are copied as they are, and only Opus and Vorbis are converted to AAC.
+
+**Your library is read-only.** jacket changes no tag, writes no file and makes no second copy on the Mac. Converted songs exist on the iPod only.
+
+**It refuses when it isn't sure.** Before the first change, jacket has to reproduce the iPod's own database, byte for byte. If it can't, it doesn't write.
+
+## Get it
+
+Download **jacket.dmg** from the [releases](https://github.com/SpechtLabs/jacket/releases), open it and drag jacket to Applications. You need macOS 26 and an [iPod classic](docs/reference/ipods.md) from 2007 or later. [Install jacket](docs/guides/install.md) has the details, including what to do if macOS asks whether you trust the app.
+
+There's no release yet. Until then, build it with Xcode 27:
+
+```bash
+git clone https://github.com/SpechtLabs/jacket.git && cd jacket
+scripts/package.sh && open dist/jacket-0.0.0.dmg
+```
+
+## Documentation
+
+| | |
 | --- | --- |
-| `PodDB` | reads, writes and signs iTunesDB, ArtworkDB, thumbnails and Play Counts |
-| `PodDevice` | finds iPods, backs up, checks whether writing is safe, writes files so that they survive a pulled cable, ejects |
-| `Library` | reads tags, lengths and covers of FLAC, MP3, Opus, Vorbis and M4A |
-| `Convert` | FLAC to Apple Lossless (16 bit, 48 kHz at most), Opus and Vorbis to AAC; MP3 and AAC stay as they are |
-| `PodSync` | works out what to change, and changes it |
-| `jacket-cli` | all of it on the command line; `jacket-cli help` lists the commands |
+| **Learn** | [Your first sync](docs/getting-started/first-sync.md) |
+| **Do** | [Choose music](docs/guides/choose-music.md) · [Use an iPod with music on it](docs/guides/ipod-with-music.md) · [Back up and restore](docs/guides/backup.md) · [Use the command line](docs/guides/command-line.md) · [Troubleshooting](docs/guides/troubleshooting.md) |
+| **Look up** | [Formats](docs/reference/formats.md) · [Which iPods](docs/reference/ipods.md) · [Commands](docs/reference/commands.md) · [Files](docs/reference/files.md) |
+| **Understand** | [What a sync does](docs/understanding/sync.md) · [The iPod's database](docs/understanding/database.md) · [Decisions](docs/understanding/decisions.md) · [What leaves your Mac](docs/understanding/privacy.md) |
 
-There are no dependencies outside macOS. The library is any folder of tagged music files, laid out as
-`Artist/Album (Year)/NN - Title.ext`; [sleeve](https://github.com/SpechtLabs/sleeve) is one way to make such a folder. It is only ever read.
+## Where the music comes from
 
-The interface is described in [docs/ui/design.md](docs/ui/design.md).
+Any folder of tagged music will do. If yours needs sorting first, [sleeve](https://github.com/SpechtLabs/sleeve) does that on a NAS. The two don't depend on each other.
 
-## Building
+## Origins and license
 
-macOS 26 and Xcode 27.
+The formats are implemented from public descriptions, above all the iPodLinux wiki, and checked against [libgpod](https://sourceforge.net/projects/gtkpod/). The steps of the signature follow libgpod's `itdb_hash58.c`; its notice is in [NOTICE](NOTICE). The code is written anew and licensed under [Apache 2.0](LICENSE). [CONTRIBUTING.md](CONTRIBUTING.md) explains how to work on it.
 
-    swift build -c release
-    swift test
-    mise run test:all     # every interruption point, and the comparison with libgpod; needs Docker
-
-Tests make their own audio, databases and disk images.
-
-## How a sync stays safe
-
-1. The gate: iPod classic, GUID known, database readable, signature right, and reading plus writing gives back every byte.
-2. The databases are copied to the Mac and the copies are checked.
-3. Songs and thumbnails are written first, then the artwork database, jacket's record, and the music database last.
-   Each database is written next to the old one, flushed to the disk and renamed over it.
-4. Files are deleted only once no database mentions them.
-5. File names go into a journal before the files exist, so an interrupted sync leaves nothing behind for long.
-
-Steps 3 to 5 repeat every 25 songs or two minutes. After an interruption the iPod has the state of the last repeat.
-
-jacket keeps its record in `iPod_Control/jacket` on the iPod. Songs that aren't in it belong to someone else and stay.
-
-## Plays and ratings
-
-Plays, skips, ratings and On-The-Go playlists from the iPod go into the iPod's database, since the iPod loses track
-of them when the database changes. jacket does nothing else with them.
-
-## Origins
-
-The formats are implemented from public descriptions of them, above all the iPodLinux wiki, and checked against
-databases made with libgpod. The steps of the signature follow libgpod's `itdb_hash58.c` by Christophe Fergeau,
-which is based on a proof of concept by wtbw; its licence notice is in `NOTICE`. The code here is written anew.
-jacket is licensed under Apache-2.0.
+iPod is a trademark of Apple, which has nothing to do with this project.
