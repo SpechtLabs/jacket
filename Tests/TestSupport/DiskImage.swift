@@ -89,7 +89,7 @@ public enum FakePod {
         }
         try Data("ModelNumStr: xC293\nFirewireGuid: 0x\(guid)\nvisibleBuildID: 0x02058000 (2.0.5)\n".utf8).write(to: layout.device.appending(path: "SysInfo"))
         var db = Sample.database(foreignTracks)
-        for t in db.tracks { try Data("foreign \(t.id)".utf8).write(to: layout.file(t.path)!) }
+        for t in db.tracks { try Data((Array("foreign \(t.id) ".utf8) + [UInt8](repeating: 7, count: t.fileSize)).prefix(t.fileSize)).write(to: layout.file(t.path)!) }
         try Data(db.serialized(signedFor: guid)).write(to: layout.database)
         try Data("prefs".utf8).write(to: layout.itunes.appending(path: "iTunesPrefs"))
         return Pod(at: volume)!

@@ -1,0 +1,422 @@
+import Convert
+import Foundation
+import Library
+import PodDB
+import PodDevice
+
+/// One sync from start to end. Used on the engine's queue only.
+final class SyncRun {
+    private let plan: SyncPlan, library: Library, options: SyncOptions, control: SyncControl, work: URL
+    private let layout: PodLayout, pod: Pod, guid: FireWireGUID
+    private let onEvent: @Sendable (SyncEvent) -> Void
+
+    private var database: MusicDatabase
+    /// Hash of the database file on the iPod, as this run knows it.
+    private var databaseHash: String
+    private var record: PodRecord, committedRecord: PodRecord
+    private var entries: [UInt64: RecordEntry]
+    private var artwork: ArtworkDatabase?
+    private var artworkChanged = false
+    private var room: ThumbnailAllocator?
+    private var imageForCover: [String: UInt32] = [:]
+    /// Images no track shows any more. They leave the artwork database after the music database stopped mentioning them.
+    private var unusedImages: Set<UInt32> = []
+
+    private var journal: Journal
+    private var filesToDelete: [String] = []
+    private var onTheGoFiles: [URL] = []
+    private var hasPlayCounts = false
+    private var done = 0, uncommitted = 0, lastCommit = Date()
+    private var report: SyncReport
+
+    init(plan: SyncPlan, library: Library, access: WriteAccess, options: SyncOptions, control: SyncControl, work: URL, backupID: String, onEvent: @escaping @Sendable (SyncEvent) -> Void) throws {
+        self.plan = plan; self.library = library; self.options = options; self.control = control; self.work = work; self.onEvent = onEvent
+        pod = access.pod; layout = access.pod.layout; guid = access.guid
+        let bytes = try DurableFiles.contents(layout.database)
+        databaseHash = DurableFiles.sha256(bytes)
+        guard databaseHash == access.databaseHash else { throw GateError.changedSinceCheck }
+        database = try MusicDatabase(parsing: bytes)
+        record = RecordFile.load(layout, databaseHash: databaseHash, database: database)
+        committedRecord = record
+        entries = Dictionary(uniqueKeysWithValues: record.entries.map { ($0.persistentID, $0) })
+        report = SyncReport(started: .now, ended: .now, ending: .complete, backupID: backupID)
+        report.total = plan.count
+        journal = Journal(started: .now, total: plan.count, done: 0)
+    }
+
+    func perform() async throws -> SyncReport {
+        do {
+            try prepare()
+            try removeTracks()
+            try updateTracks()
+            if report.ending == .complete { try await addTracks() }
+            onEvent(.phase(.finishing))
+            record.lastSync = .now
+            record.libraryRoot = library.root.path
+            try commit(force: true)
+            if !record.imported.isEmpty {
+                // Those files are gone now. A later one with the same content is a new one.
+                record.imported = []
+                try commit(force: true)
+            }
+            try DurableFiles.remove(Journal.url(layout))
+            try DurableFiles.flushDrive(layout.volume)
+        } catch let e as FileError {
+            throw SyncError.podFailed(e.description)
+        }
+        report.ended = .now
+        return report
+    }
+
+    // MARK: Before the first change
+
+    private func prepare() throws {
+        onEvent(.phase(.cleaningUp))
+        try FileManager.default.createDirectory(at: layout.crate, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: layout.artwork, withIntermediateDirectories: true)
+        if let old = Journal.load(layout) {
+            let leftovers = Recovery.leftovers(old, layout, database)
+            try Recovery.clean(leftovers, layout, step: options.step)
+            report.cleaned = leftovers
+        }
+        for folder in [layout.itunes, layout.artwork, layout.crate] {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasSuffix(DurableFiles.temporarySuffix) { try DurableFiles.remove(folder.appending(path: name)) }
+        }
+        try journal.save(layout, step: options.step)
+
+        try importFromPod()
+
+        guard options.writesArtwork else { return }
+        if FileManager.default.fileExists(atPath: layout.artworkDatabase.path) {
+            // Better no new covers than losing the ones that are there.
+            artwork = try? ArtworkDatabase(parsing: DurableFiles.contents(layout.artworkDatabase))
+            report.artworkSkipped = artwork == nil
+        } else { artwork = ArtworkDatabase() }
+        if let artwork {
+            var sizes: [String: Int] = [:]
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: layout.artwork.path)) ?? [] where name.hasSuffix(".ithmb") {
+                sizes[name] = (try? FileManager.default.attributesOfItem(atPath: layout.artwork.appending(path: name).path)[.size] as? Int) ?? 0
+            }
+            room = ThumbnailAllocator(database: artwork, sizes: sizes)
+            let images = Set(artwork.images.map(\.id))
+            for t in database.tracks { if let c = entries[t.persistentID]?.coverHash, images.contains(t.artworkID) { imageForCover[c] = t.artworkID } }
+        }
+    }
+
+    /// Plays, ratings and On-The-Go playlists made on the iPod, before track positions change.
+    private func importFromPod() throws {
+        var present: Set<String> = []
+        if let bytes = try? DurableFiles.contents(layout.playCounts) {
+            hasPlayCounts = true
+            let hash = DurableFiles.sha256(bytes)
+            present.insert(hash)
+            if !record.imported.contains(hash), let counts = try? PlayCounts(parsing: bytes), let summary = try? database.merge(counts) { report.playCounts = summary }
+        }
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: layout.itunes.path)) ?? []).filter { $0.hasPrefix("OTGPlaylistInfo") }.sorted()
+        for name in names {
+            let url = layout.itunes.appending(path: name)
+            onTheGoFiles.append(url)
+            guard let bytes = try? DurableFiles.contents(url) else { continue }
+            let hash = DurableFiles.sha256(bytes)
+            present.insert(hash)
+            guard !record.imported.contains(hash), let tracks = try? database.onTheGoTracks(parsing: bytes), !tracks.isEmpty else { continue }
+            let taken = Set(database.playlists.map(\.name))
+            let title = (1...).lazy.map { "On-The-Go \($0)" }.first { !taken.contains($0) }!
+            database.addPlaylist(named: title, trackIDs: tracks)
+        }
+        record.imported = present
+    }
+
+    // MARK: Changes
+
+    private func removeTracks() throws {
+        guard !plan.removals.isEmpty else { return }
+        onEvent(.phase(.removing))
+        var ids: Set<UInt64> = [], paths: [String] = []
+        for change in plan.removals {
+            guard case .remove(let p) = change.kind, let track = database.track(persistentID: p.persistentID) else { continue }
+            // Two entries can point at one file; it goes with the last of them.
+            ids.insert(p.persistentID)
+            paths.append(track.path)
+            report.bytesRemoved += Int64(track.fileSize)
+        }
+        for t in database.tracks where ids.contains(t.persistentID) { releaseImage(of: t, except: ids) }
+        database.removeTracks(persistentIDs: ids)
+        for id in ids { entries[id] = nil }
+        let used = Set(database.tracks.map { $0.path.lowercased() })
+        filesToDelete += paths.filter { !used.contains($0.lowercased()) }
+        journal.files += filesToDelete
+        journal.removing = Array(ids)
+        try journal.save(layout, step: options.step)
+        for change in plan.removals { onEvent(.started(change.id)); onEvent(.finished(change.id)) }
+        report.removed = plan.removals.count
+        done += plan.removals.count
+        uncommitted += plan.removals.count
+        try commit(force: true)
+    }
+
+    private func updateTracks() throws {
+        guard !plan.updates.isEmpty else { return }
+        onEvent(.phase(.updating))
+        for change in plan.updates {
+            if control.isStopping { report.ending = .stopped; return }
+            guard case .update(let t, let p) = change.kind, let entry = entries[p.persistentID], database.track(persistentID: p.persistentID) != nil else { continue }
+            onEvent(.started(change.id))
+            try database.updateTrack(persistentID: p.persistentID) { $0.tags = merge(t.tags.podTags, into: $0.tags); $0.dateModified = PodTime(.now) }
+            if entry.coverHash != t.cover?.sha256 { try setCover(t, on: p.persistentID) }
+            entries[p.persistentID] = makeEntry(t, p.persistentID, added: entry.added)
+            onEvent(.finished(change.id))
+            report.updated += 1
+            done += 1
+            uncommitted += 1
+            if uncommitted >= 500 { try commit(force: true) }
+        }
+        try commit(force: true)
+    }
+
+    /// Comments and groupings on the iPod aren't crate's business.
+    private func merge(_ new: TrackTags, into old: TrackTags) -> TrackTags { var t = new; t.comment = old.comment; t.grouping = old.grouping; return t }
+
+    private func makeEntry(_ t: LibraryTrack, _ id: UInt64, added: Date) -> RecordEntry {
+        RecordEntry(persistentID: id, source: t.path, audioID: t.audioID, tagsHash: t.tags.podHash, coverHash: artwork == nil ? entries[id]?.coverHash : t.cover?.sha256, sourceCodec: t.format.codec,
+                    recordingID: t.tags.recordingID, releaseID: t.tags.releaseID, added: added)
+    }
+
+    // MARK: Adding
+
+    private struct Job: Sendable { let change: PlannedChange, track: LibraryTrack, target: ConversionTarget, replacing: UInt64?, id: UInt64, path: String }
+    private enum Prepared: Sendable { case ready(ConvertedAudio), failed(ChangeFailure), cancelled }
+
+    private func addTracks() async throws {
+        guard !plan.additions.isEmpty else { return }
+        onEvent(.phase(.adding))
+        var names = FileNames(layout, used: database.tracks.map(\.path)), ids = Set(database.tracks.map(\.persistentID))
+        let jobs = plan.additions.compactMap { change -> Job? in
+            guard case .add(let t, let target, let old) = change.kind else { return nil }
+            var id = old?.persistentID ?? .random(in: 1...(.max))
+            while old == nil, !ids.insert(id).inserted { id = .random(in: 1...(.max)) }
+            return Job(change: change, track: t, target: target, replacing: old?.persistentID, id: id, path: names.next(target.fileExtension(for: t.format)))
+        }
+
+        let cancelled = SyncControl()
+        var running: [Int: Task<Prepared, Never>] = [:], failure: (any Error)?
+        do { try await addTracks(jobs, cancelled, &running) } catch { failure = error }
+        // Nothing may still be reading the library or writing to the work folder after the sync.
+        cancelled.stopAfterCurrentTrack()
+        for t in running.values { _ = await t.value }
+        if let failure { throw failure }
+    }
+
+    private func addTracks(_ jobs: [Job], _ cancelled: SyncControl, _ running: inout [Int: Task<Prepared, Never>]) async throws {
+        // Several conversions run ahead of the one copy; the window keeps the Mac's disk from filling up.
+        let converting = OperationQueue(), window = options.parallelConversions * 2
+        converting.maxConcurrentOperationCount = options.parallelConversions
+        converting.qualityOfService = .userInitiated
+        var journaled = 0
+        for (i, job) in jobs.enumerated() {
+            if control.isStopping { report.ending = .stopped; break }
+            for k in i..<min(i + window, jobs.count) where running[k] == nil {
+                let next = jobs[k], source = library.url(of: next.track), work = work, target = work.appending(path: "\(k)." + next.target.fileExtension(for: next.track.format))
+                running[k] = Task { await withCheckedContinuation { c in converting.addOperation { c.resume(returning: Self.convert(next, source, target, cancelled)) } } }
+            }
+            // Names go into the journal before the files exist.
+            if i == journaled {
+                let batch = jobs[i..<min(i + options.tracksPerCommit, jobs.count)]
+                journaled = i + batch.count
+                journal = Journal(started: journal.started, total: plan.count, done: done, files: batch.map(\.path) + batch.compactMap { j in j.replacing.flatMap { database.track(persistentID: $0)?.path } },
+                                  adding: batch.filter { $0.replacing == nil }.map(\.id))
+                try journal.save(layout, step: options.step)
+            }
+            onEvent(.started(job.change.id))
+            let prepared = await running.removeValue(forKey: i)!.value
+            switch prepared {
+            case .cancelled: report.ending = .stopped
+            case .failed(let failure):
+                if !FileManager.default.fileExists(atPath: library.root.path) { report.ending = .libraryUnreachable; break }
+                report.failures.append(.init(id: job.change.id, title: job.track.tags.title, failure: failure))
+                onEvent(.failed(job.change.id, failure))
+                done += 1
+            case .ready(let audio):
+                defer { try? FileManager.default.removeItem(at: audio.url) }
+                do {
+                    guard pod.currentFreeSpace() > Int64(audio.size) + SyncPlan.reserve / 2 else { report.ending = .podFull; break }
+                    try copy(job, audio)
+                    onEvent(.finished(job.change.id))
+                } catch let e as FileError where e.isOutOfSpace { report.ending = .podFull } catch let e as FileError where Pod(at: layout.volume) != nil {
+                    // The iPod is still there but didn't take this file. What's done so far can be saved.
+                    _ = e
+                    report.ending = .podRefusedFile
+                }
+            }
+            if report.ending != .complete { break }
+            if i + 1 == journaled || Date().timeIntervalSince(lastCommit) > options.secondsPerCommit { try commit(force: false) }
+        }
+    }
+
+    private static func convert(_ job: Job, _ source: URL, _ target: URL, _ cancelled: SyncControl) -> Prepared {
+        if cancelled.isStopping { return .cancelled }
+        func isUnchanged() -> Bool {
+            var fresh = source
+            fresh.removeAllCachedResourceValues()
+            guard let v = try? fresh.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return false }
+            return v.fileSize == job.track.size && Int64(((v.contentModificationDate ?? .distantPast).timeIntervalSince1970 * 1000).rounded()) == job.track.modified
+        }
+        guard FileManager.default.isReadableFile(atPath: source.path) else { return .failed(.sourceUnreadable) }
+        guard isUnchanged() else { return .failed(.sourceChanged) }
+        do {
+            let audio = try Converter().convert(job.track, at: source, to: target, target: job.target, isCancelled: { cancelled.isStopping })
+            guard isUnchanged() else { try? FileManager.default.removeItem(at: target); return .failed(.sourceChanged) }
+            return .ready(audio)
+        } catch ConversionError.cancelled { return .cancelled } catch ConversionError.unreadable { return .failed(.sourceUnreadable) } catch ConversionError.damagedSource(let s) { return .failed(isUnchanged() ? .sourceDamaged(at: s) : .sourceChanged) } catch ConversionError.unsupportedChannels(let n) { return .failed(.notSupported("\(n) channels")) } catch { return .failed(.notSupported("\(error)")) }
+    }
+
+    private func copy(_ job: Job, _ audio: ConvertedAudio) throws {
+        guard let target = layout.file(job.path) else { throw SyncError.internalCheckFailed("path") }
+        try DurableFiles.copy(audio.url, to: target, readBack: options.readsBack, step: options.step)
+        let t = job.track, now = PodTime(.now)
+        func fill(_ p: inout Track) {
+            p.tags = merge(t.tags.podTags, into: p.tags)
+            p.setAudio(AudioProperties(codec: AudioProperties.Codec(rawValue: audio.codec.rawValue)!, fileSize: audio.size, milliseconds: audio.milliseconds, kilobitsPerSecond: audio.kilobitsPerSecond,
+                                       sampleRate: audio.sampleRate, gapless: audio.gapless.map { GaplessInfo(encoderDelay: $0.encoderDelay, padding: $0.padding, sampleCount: $0.sampleCount, mp3PayloadSize: $0.mp3PayloadSize) }))
+            p.path = job.path
+            p.dateModified = now
+        }
+        if job.replacing != nil, let old = database.track(persistentID: job.id) {
+            // The new copy takes over the old one's place, ratings, counts and playlists.
+            try database.updateTrack(persistentID: job.id, fill)
+            filesToDelete.append(old.path)
+            if entries[job.id]?.coverHash != t.cover?.sha256 || !old.hasArtwork { try setCover(t, on: job.id) }
+        } else {
+            var new = Track(id: 0, persistentID: job.id)
+            fill(&new)
+            new.dateAdded = now
+            database.add(new)
+            try setCover(t, on: job.id)
+        }
+        entries[job.id] = makeEntry(t, job.id, added: entries[job.id]?.added ?? .now)
+        report.added += 1
+        report.bytesAdded += Int64(audio.size)
+        if job.target == .copy { report.copied += 1 } else { report.converted += 1 }
+        done += 1
+        uncommitted += 1
+    }
+
+    // MARK: Covers
+
+    private func setCover(_ t: LibraryTrack, on id: UInt64) throws {
+        guard artwork != nil, let track = database.track(persistentID: id) else { return }
+        releaseImage(of: track, except: [id])
+        var image: (id: UInt32, size: Int) = (0, 0)
+        if let cover = t.cover {
+            if let known = imageForCover[cover.sha256], let existing = artwork!.image(id: known) {
+                image = (known, max(existing.sourceSize - 1, 1))
+                unusedImages.remove(known)
+            } else if let data = try? library.coverData(for: t), let renditions = try? Thumbnail.render(data) {
+                var placed: [(format: ArtworkFormat, location: ThumbnailLocation)] = []
+                for f in ArtworkFormat.classic {
+                    let place = room!.allocate(f)
+                    options.step("pixels \(place.file)")
+                    try DurableFiles.write(renditions[f.id]!, to: layout.artwork.appending(path: place.file), at: place.offset)
+                    placed.append((f, place))
+                }
+                image = (artwork!.add(trackID: id, sourceSize: data.count, thumbnails: placed), data.count)
+                imageForCover[cover.sha256] = image.id
+                artworkChanged = true
+            } else { report.coversMissing.append(t.path) }
+        }
+        try database.updateTrack(persistentID: id) { $0.setArtwork(id: image.id, sourceSize: image.size) }
+    }
+
+    /// Notes that these tracks stop showing their image; if nobody else shows it, it can go.
+    private func releaseImage(of track: Track, except ids: Set<UInt64>) {
+        let image = track.artworkID
+        guard image != 0, artwork != nil else { return }
+        if let other = database.tracks.first(where: { $0.artworkID == image && !ids.contains($0.persistentID) }) {
+            if artwork!.image(id: image)?.trackID == track.persistentID { artwork!.setTrack(other.persistentID, forImage: image); artworkChanged = true }
+        } else { unusedImages.insert(image) }
+    }
+
+    // MARK: Committing
+
+    /// Makes everything done so far count. The order matters: audio and pixels, then the artwork database, then
+    /// crate's record, then the music database, and only then the deletions.
+    private func commit(force: Bool) throws {
+        guard force || uncommitted > 0 else { return }
+        try DurableFiles.flushDrive(layout.volume)
+        if artworkChanged, let artwork {
+            try DurableFiles.replace(layout.artworkDatabase, with: checked(artwork), step: options.step)
+            artworkChanged = false
+        }
+
+        let bytes = try database.serialized(signedFor: guid), hash = DurableFiles.sha256(bytes)
+        guard try Hash58.verify(bytes, guid: guid), let again = try? MusicDatabase(parsing: bytes), again.tracks.count == database.tracks.count, again.playlists.first?.trackIDs == database.tracks.map(\.id) else { throw SyncError.internalCheckFailed("music database") }
+        record.entries = entries.values.sorted { $0.persistentID < $1.persistentID }
+        let file = RecordFile(generations: [.init(databaseHash: databaseHash, record: committedRecord), .init(databaseHash: hash, record: record)])
+        try DurableFiles.replace(RecordFile.url(layout), with: file.bytes(), step: options.step)
+
+        if hash != databaseHash {
+            guard let present = try? DurableFiles.sha256(of: layout.database) else { throw SyncError.podFailed("the database can't be read") }
+            guard present == databaseHash else { throw SyncError.databaseChangedByOthers }
+            try DurableFiles.replace(layout.database, with: bytes, step: options.step)
+            databaseHash = hash
+        }
+        committedRecord = record
+        uncommitted = 0
+        lastCommit = .now
+        onEvent(.committed(done: done, total: plan.count))
+
+        if hasPlayCounts {
+            options.step("put play counts aside")
+            let old = layout.itunes.appending(path: "Play Counts.bak")
+            if rename(layout.playCounts.path, old.path) != 0, errno != ENOENT { throw SyncError.podFailed("Play Counts can't be renamed") }
+            hasPlayCounts = false
+        }
+        for f in onTheGoFiles { options.step("drop \(f.lastPathComponent)"); try DurableFiles.remove(f) }
+        onTheGoFiles = []
+        for p in filesToDelete {
+            guard let url = layout.file(p) else { continue }
+            options.step("delete \(url.lastPathComponent)")
+            try DurableFiles.remove(url)
+        }
+        filesToDelete = []
+        if !unusedImages.isEmpty, artwork != nil {
+            artwork!.removeImages(ids: unusedImages)
+            imageForCover = imageForCover.filter { !unusedImages.contains($0.value) }
+            unusedImages = []
+            try DurableFiles.replace(layout.artworkDatabase, with: checked(artwork!), step: options.step)
+        }
+    }
+
+    private func checked(_ artwork: ArtworkDatabase) throws -> [UInt8] {
+        let bytes = artwork.serialized()
+        guard (try? ArtworkDatabase(parsing: bytes))?.images.count == artwork.images.count else { throw SyncError.internalCheckFailed("artwork database") }
+        return bytes
+    }
+}
+
+/// Hands out short, unused file names, spread over the iPod's folders.
+struct FileNames {
+    private var used: Set<String>
+    private var folders: [String]
+    private var turn = Int.random(in: 0..<50)
+
+    init(_ layout: PodLayout, used: [String]) {
+        self.used = Set(used.map { $0.lowercased() })
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: layout.music.path)) ?? []
+        folders = names.filter { $0.wholeMatch(of: /F\d\d/) != nil }.sorted()
+        if folders.isEmpty {
+            folders = ["F00"]
+            try? FileManager.default.createDirectory(at: layout.music.appending(path: "F00"), withIntermediateDirectories: true)
+        }
+        for f in folders { for n in (try? FileManager.default.contentsOfDirectory(atPath: layout.music.appending(path: f).path)) ?? [] { self.used.insert("ipod_control/music/\(f)/\(n)".lowercased()) } }
+    }
+
+    mutating func next(_ fileExtension: String) -> String {
+        turn += 1
+        let folder = folders[turn % folders.count], letters = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        while true {
+            let path = "iPod_Control/Music/\(folder)/\(String((0..<6).map { _ in letters.randomElement()! })).\(fileExtension)"
+            if used.insert(path.lowercased()).inserted { return path }
+        }
+    }
+}

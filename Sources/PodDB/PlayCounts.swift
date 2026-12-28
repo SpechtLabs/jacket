@@ -42,7 +42,7 @@ public struct PlayCounts: Sendable, Equatable {
 }
 
 /// What merging changed.
-public struct PlayCountSummary: Sendable, Equatable, Codable {
+public struct PlayCountSummary: Sendable, Codable, Hashable {
     public var plays = 0, skips = 0, ratings = 0
     public init() {}
     public var isEmpty: Bool { self == PlayCountSummary() }
