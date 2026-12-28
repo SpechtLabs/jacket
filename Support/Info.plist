@@ -36,5 +36,11 @@
 	<string>jacket reads your iPod and puts the music you picked on it.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>jacket reads your music library. It never changes it.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>jacket reads your music library. It never changes it.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>jacket reads your music library. It never changes it.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>jacket reads your music library. It never changes it.</string>
 </dict>
 </plist>

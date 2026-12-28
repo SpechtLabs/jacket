@@ -78,6 +78,10 @@ public struct SpaceForecast: Sendable, Hashable, Codable {
     /// Free after the sync. Negative means that much too much is selected.
     public var freeAfter: Int64
     public var isTooMuch: Bool { freeAfter < 0 }
+
+    public init(capacity: Int64, staying: Int64, removing: Int64, adding: Int64, other: Int64, freeAfter: Int64) {
+        self.capacity = capacity; self.staying = staying; self.removing = removing; self.adding = adding; self.other = other; self.freeAfter = freeAfter
+    }
 }
 
 /// What the next sync will do, in the order it will do it.

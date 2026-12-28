@@ -36,7 +36,7 @@ cp Support/Info.plist "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "${version%%-*}" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$(git rev-list --count HEAD)" "$app/Contents/Info.plist"
 plutil -lint -s "$app/Contents/Info.plist"
-if [ -f Support/AppIcon.icns ]; then cp Support/AppIcon.icns "$app/Contents/Resources/"; fi
+scripts/icon.sh "$PWD/$app/Contents/Resources/AppIcon.icns"
 cp LICENSE NOTICE "$app/Contents/Resources/"
 
 step "Signing as $identity"

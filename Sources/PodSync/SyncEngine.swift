@@ -47,7 +47,10 @@ public struct SyncReport: Sendable, Codable, Hashable {
         /// The iPod refused to take a file.
         case podRefusedFile
     }
-    public struct Failure: Sendable, Codable, Hashable { public var id: String, title: String, failure: ChangeFailure }
+    public struct Failure: Sendable, Codable, Hashable {
+        public var id: String, title: String, failure: ChangeFailure
+        public init(id: String, title: String, failure: ChangeFailure) { self.id = id; self.title = title; self.failure = failure }
+    }
 
     public var started: Date, ended: Date
     public var ending: Ending
@@ -65,6 +68,8 @@ public struct SyncReport: Sendable, Codable, Hashable {
     public var artworkSkipped = false
     /// Backup made before the first change.
     public var backupID: String
+    public init(started: Date, ended: Date, ending: Ending, backupID: String) { self.started = started; self.ended = ended; self.ending = ending; self.backupID = backupID }
+
     /// Changes that weren't reached.
     public var remaining: Int { total - added - removed - updated - failures.count }
 }
@@ -136,6 +141,21 @@ public actor SyncEngine {
 
         let run = try SyncRun(plan: plan, library: library, access: access, options: options, control: control, work: work, backupID: backup.id, onEvent: onEvent)
         return try await run.perform()
+    }
+}
+
+extension SyncEngine {
+    /// Removes jacket's own notes from an iPod. The music stays and counts as music from elsewhere from then on.
+    public func forget(_ access: WriteAccess) throws {
+        let lock = try PodLock(access.guid, folder: options.workFolder)
+        defer { lock.release() }
+        try access.confirm()
+        _ = try options.backups.create(of: access.pod)
+        for url in [RecordFile.url(access.pod.layout), Journal.url(access.pod.layout)] {
+            options.step("forget \(url.lastPathComponent)")
+            try DurableFiles.remove(url)
+        }
+        try DurableFiles.flushDrive(access.pod.layout.volume)
     }
 }
 
