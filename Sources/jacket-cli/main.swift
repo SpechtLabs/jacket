@@ -6,25 +6,25 @@ import PodDevice
 import PodSync
 
 let help = """
-crate-cli: puts a music library on an iPod classic
+jacket-cli: puts a music library on an iPod classic
 
-  crate-cli ipods                       iPods connected to this Mac
-  crate-cli inspect <volume>            what's on an iPod, without changing anything
-  crate-cli verify <volume>             may crate write to it? are all files there? changes nothing
-  crate-cli backup <volume>             copies the databases to the Mac (--everything: the whole disk)
-  crate-cli backups <volume>            lists the backups of an iPod
-  crate-cli restore <volume> <backup>   puts the databases of a backup back
-  crate-cli initialize <volume> <name>  sets up an iPod without any music
-  crate-cli plan <volume> <library>     shows what a sync would do
-  crate-cli sync <volume> <library>     does it
-  crate-cli eject <volume>
+  jacket-cli ipods                       iPods connected to this Mac
+  jacket-cli inspect <volume>            what's on an iPod, without changing anything
+  jacket-cli verify <volume>             may jacket write to it? are all files there? changes nothing
+  jacket-cli backup <volume>             copies the databases to the Mac (--everything: the whole disk)
+  jacket-cli backups <volume>            lists the backups of an iPod
+  jacket-cli restore <volume> <backup>   puts the databases of a backup back
+  jacket-cli initialize <volume> <name>  sets up an iPod without any music
+  jacket-cli plan <volume> <library>     shows what a sync would do
+  jacket-cli sync <volume> <library>     does it
+  jacket-cli eject <volume>
 
 A volume is a mounted iPod or any folder laid out like one. plan and sync make the iPod match the selection:
-tracks crate put there earlier and that aren't selected are removed. Music from elsewhere stays.
+tracks jacket put there earlier and that aren't selected are removed. Music from elsewhere stays.
 
   --only <path>          select just this file or folder of the library; can be repeated
   --aac <kbit/s>         for Opus and Vorbis files, 256 unless given
-  --start-fresh          also remove music that crate didn't put there
+  --start-fresh          also remove music that jacket didn't put there
   --no-artwork           leave out covers
   --no-read-back         don't read copied files back from the iPod
   --home <folder>        where backups, work files and the library cache go
@@ -56,7 +56,7 @@ struct Arguments {
         }
     }
     func value(_ i: Int, _ name: String) throws -> String { guard i < values.count else { throw fail("\(name) is missing") }; return values[i] }
-    var home: URL { options["--home"].map { URL(filePath: $0, directoryHint: .isDirectory) } ?? URL.applicationSupportDirectory.appending(path: "crate", directoryHint: .isDirectory) }
+    var home: URL { options["--home"].map { URL(filePath: $0, directoryHint: .isDirectory) } ?? URL.applicationSupportDirectory.appending(path: "jacket", directoryHint: .isDirectory) }
     var backups: BackupStore { BackupStore(folder: home.appending(path: "Backups", directoryHint: .isDirectory)) }
     func pod() throws -> Pod {
         let path = try value(0, "the volume")
@@ -77,7 +77,7 @@ func describe(_ r: ChangeReason) -> String {
     case .tagsChanged: "tags changed"
     case .coverChanged: "cover changed"
     case .tagsAndCoverChanged: "tags and cover changed"
-    case .startingFresh: "not from crate"
+    case .startingFresh: "not from jacket"
     }
 }
 
@@ -87,15 +87,15 @@ func describe(_ e: any Error) -> String {
     case GateError.noGUID: "The iPod's FireWire GUID can't be found, so its database can't be signed."
     case GateError.unsupportedModel: "Only the iPod classic is supported."
     case GateError.readOnlyVolume: "The iPod is mounted read-only. It may be formatted for a system this Mac can't write to, or its file system may be damaged."
-    case GateError.noDatabase: "There's no music database. If the iPod is empty, set it up with: crate-cli initialize"
-    case GateError.unreadableDatabase(let why): "The music database can't be read, so crate won't touch it. (\(why))"
+    case GateError.noDatabase: "There's no music database. If the iPod is empty, set it up with: jacket-cli initialize"
+    case GateError.unreadableDatabase(let why): "The music database can't be read, so jacket won't touch it. (\(why))"
     case GateError.unsupportedSignature(let n): "The database uses signature scheme \(n), which belongs to other models."
-    case GateError.signatureMismatch: "The database's signature doesn't match this iPod's GUID. crate won't write to it."
-    case GateError.notReproducible(let at): "The database holds something crate would change by accident (byte \(at)). crate won't write to it."
+    case GateError.signatureMismatch: "The database's signature doesn't match this iPod's GUID. jacket won't write to it."
+    case GateError.notReproducible(let at): "The database holds something jacket would change by accident (byte \(at)). jacket won't write to it."
     case GateError.notEmpty: "There's music on this iPod already."
     case GateError.changedSinceCheck, SyncError.planOutdated: "The iPod changed since it was checked. Try again."
     case SyncError.alreadyRunning: "Another sync with this iPod is running."
-    case SyncError.databaseChangedByOthers: "Another program changed the iPod's database during the sync. crate stopped without overwriting it."
+    case SyncError.databaseChangedByOthers: "Another program changed the iPod's database during the sync. jacket stopped without overwriting it."
     case SyncError.tooMuchSelected(let n): "The selection doesn't fit: \(size(n)) too much."
     case SyncError.podFailed(let why): "The iPod stopped taking data: \(why). Everything up to the last database write is on it."
     case SyncError.internalCheckFailed(let what): "The new \(what) didn't pass its check, so it wasn't written."
@@ -158,7 +158,7 @@ func main() async throws {
         let state = try PodState(reading: pod), db = try MusicDatabase(parsing: DurableFiles.contents(pod.layout.database))
         print("  name          \(state.name)")
         print("  database      version \(db.version), signature scheme \(db.signatureScheme), sections \(db.sectionKinds)")
-        print("  music         \(state.tracks.count) tracks, \(size(state.tracks.reduce(0) { $0 + $1.size })); \(state.crateTracks.count) from crate")
+        print("  music         \(state.tracks.count) tracks, \(size(state.tracks.reduce(0) { $0 + $1.size })); \(state.jacketTracks.count) from jacket")
         print("  playlists     \(max(db.playlists.count - 1, 0))")
         if let d = state.lastSync { print("  last sync     \(d.formatted(.iso8601))") }
         if let i = state.interruption { print("  A sync was cut off: \(i.done) of \(i.total) changes made it, \(i.leftovers.count) files are left over.") }
@@ -169,7 +169,7 @@ func main() async throws {
         print("files: \(health.missing.count) missing, \(health.wrongSize.count) with another size, \(health.unused.count) unused; \(health.artwork.count) problems with pictures")
         for line in health.missing.map({ "missing " + $0 }) + health.wrongSize.map({ "size " + $0 }) + health.artwork { print("  \(line)") }
         let access = try WriteAccess.checking(pod)
-        print("signature: matches GUID \(access.guid); crate reproduces the database byte for byte. crate may write to this iPod.")
+        print("signature: matches GUID \(access.guid); jacket reproduces the database byte for byte. jacket may write to this iPod.")
         if !health.isSound { throw fail("The database and the files don't agree.") }
 
     case "backup":
@@ -210,7 +210,7 @@ func main() async throws {
         #if DEBUG
         let faults = Faults()
         options.step = faults.step
-        if let n = ProcessInfo.processInfo.environment["CRATE_TRACKS_PER_COMMIT"].flatMap(Int.init) { options.tracksPerCommit = n }
+        if let n = ProcessInfo.processInfo.environment["JACKET_TRACKS_PER_COMMIT"].flatMap(Int.init) { options.tracksPerCommit = n }
         #endif
 
         let control = SyncControl()
@@ -251,12 +251,12 @@ func main() async throws {
 final class Faults: @unchecked Sendable {
     private let lock = NSLock()
     private var names: [String] = []
-    private let dieAt = ProcessInfo.processInfo.environment["CRATE_DIE_AT"].flatMap(Int.init)
+    private let dieAt = ProcessInfo.processInfo.environment["JACKET_DIE_AT"].flatMap(Int.init)
     func step(_ name: String) {
         lock.withLock { names.append(name) }
         if names.count == dieAt { kill(getpid(), SIGKILL) }
     }
-    func report() { if ProcessInfo.processInfo.environment["CRATE_LIST_STEPS"] != nil { for n in names { print("step: \(n)") } } }
+    func report() { if ProcessInfo.processInfo.environment["JACKET_LIST_STEPS"] != nil { for n in names { print("step: \(n)") } } }
 }
 #endif
 

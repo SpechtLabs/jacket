@@ -3,7 +3,7 @@ import Foundation
 
 /// Runs blocking work on up to `width` threads of its own, so that it never starves Swift's shared pool. Results keep their order.
 package func concurrently<Input: Sendable, Output: Sendable>(_ inputs: [Input], width: Int, _ body: @escaping @Sendable (Input) -> Output) async -> [Output] {
-    let queue = DispatchQueue(label: "crate.concurrently", attributes: .concurrent)
+    let queue = DispatchQueue(label: "jacket.concurrently", attributes: .concurrent)
     return await withTaskGroup(of: (Int, Output).self) { group in
         var next = 0, out = [Output?](repeating: nil, count: inputs.count)
         func start() {

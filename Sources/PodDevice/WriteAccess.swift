@@ -1,7 +1,7 @@
 import Foundation
 import PodDB
 
-/// Why crate won't write to an iPod.
+/// Why jacket won't write to an iPod.
 public enum GateError: Error, Equatable, Sendable {
     /// The device didn't give a usable FireWire GUID.
     case noGUID
@@ -80,7 +80,7 @@ public struct WriteAccess: Sendable {
                 if (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { throw GateError.notEmpty }
             }
         }
-        for folder in [layout.itunes, layout.artwork, layout.device, layout.crate] + (0..<50).map({ layout.music.appending(path: $0 < 10 ? "F0\($0)" : "F\($0)") }) {
+        for folder in [layout.itunes, layout.artwork, layout.device, layout.jacket] + (0..<50).map({ layout.music.appending(path: $0 < 10 ? "F0\($0)" : "F\($0)") }) {
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         var database = MusicDatabase(named: name)

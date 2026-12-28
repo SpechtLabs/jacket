@@ -25,7 +25,7 @@ public func run(_ program: String, _ arguments: [String], environment: [String: 
 public final class Scratch: Sendable {
     public let url: URL
     public init() {
-        url = URL.temporaryDirectory.appending(path: "crate-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        url = URL.temporaryDirectory.appending(path: "jacket-test-\(UUID().uuidString)", directoryHint: .isDirectory)
         try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
     deinit { try? FileManager.default.removeItem(at: url) }
@@ -49,7 +49,7 @@ public final class DiskImage: @unchecked Sendable {
         file = scratch.url.appending(path: "disk.dmg")
         volume = scratch.url.appending(path: "mount", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: volume, withIntermediateDirectories: true)
-        try run("/usr/bin/hdiutil", ["create", "-size", "\(megabytes)m", "-fs", format.rawValue, "-volname", "CRATETEST", "-layout", "NONE", "-quiet", file.path])
+        try run("/usr/bin/hdiutil", ["create", "-size", "\(megabytes)m", "-fs", format.rawValue, "-volname", "JACKETTEST", "-layout", "NONE", "-quiet", file.path])
         try attach()
     }
 
@@ -80,7 +80,7 @@ public final class DiskImage: @unchecked Sendable {
 }
 
 public enum FakePod {
-    /// Lays a folder or volume out like an iPod that Finder has set up, with music that crate didn't put there.
+    /// Lays a folder or volume out like an iPod that Finder has set up, with music that jacket didn't put there.
     @discardableResult
     public static func make(at volume: URL, foreignTracks: Int = 3, guid: FireWireGUID = Sample.guid) throws -> Pod {
         let layout = PodLayout(volume: volume), files = FileManager.default

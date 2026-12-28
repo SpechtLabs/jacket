@@ -13,7 +13,7 @@ public enum BackupError: Error, Equatable, Sendable {
 /// A copy of an iPod's databases on the Mac.
 public struct Backup: Sendable, Codable, Identifiable, Equatable {
     public enum Scope: String, Sendable, Codable {
-        /// iPod_Control/iTunes, Artwork, Device and crate's own folder. What a sync can change, apart from music files.
+        /// iPod_Control/iTunes, Artwork, Device and jacket's own folder. What a sync can change, apart from music files.
         case databases
         /// Every file on the volume.
         case everything
@@ -33,12 +33,12 @@ public struct Backup: Sendable, Codable, Identifiable, Equatable {
 /// Keeps backups in a folder on the Mac, one subfolder per iPod.
 public struct BackupStore: Sendable {
     public let folder: URL
-    /// Database backups kept per iPod. The oldest one, from before crate's first change, always stays.
+    /// Database backups kept per iPod. The oldest one, from before jacket's first change, always stays.
     public let keep: Int
 
     public init(folder: URL, keep: Int = 10) { self.folder = folder; self.keep = max(keep, 2) }
 
-    public static var standardFolder: URL { URL.applicationSupportDirectory.appending(path: "crate/Backups", directoryHint: .isDirectory) }
+    public static var standardFolder: URL { URL.applicationSupportDirectory.appending(path: "jacket/Backups", directoryHint: .isDirectory) }
 
     private func root(_ guid: FireWireGUID) -> URL { folder.appending(path: guid.description, directoryHint: .isDirectory) }
     public func location(of backup: Backup) -> URL { root(backup.guid).appending(path: backup.id, directoryHint: .isDirectory) }
@@ -54,7 +54,7 @@ public struct BackupStore: Sendable {
         try manager.createDirectory(at: partial, withIntermediateDirectories: true)
         do {
             var files: [Backup.File] = [], skipped: [String] = [], done = 0
-            let starts: [String] = scope == .everything ? [""] : ["iPod_Control/iTunes", "iPod_Control/Artwork", "iPod_Control/Device", "iPod_Control/crate"]
+            let starts: [String] = scope == .everything ? [""] : ["iPod_Control/iTunes", "iPod_Control/Artwork", "iPod_Control/Device", "iPod_Control/jacket"]
             var pending = starts
             while let path = pending.popLast() {
                 let source = path.isEmpty ? pod.layout.volume : pod.layout.volume.appending(path: path)
@@ -138,7 +138,7 @@ public struct BackupStore: Sendable {
         }
         // Pixels, then what points at them, the music database last.
         func rank(_ path: String) -> Int { path == databasePath ? 3 : path.hasSuffix("/ArtworkDB") ? 2 : path.hasSuffix(".ithmb") ? 0 : 1 }
-        let scope = ["iPod_Control/iTunes/", "iPod_Control/Artwork/", "iPod_Control/crate/"]
+        let scope = ["iPod_Control/iTunes/", "iPod_Control/Artwork/", "iPod_Control/jacket/"]
         for file in backup.files.sorted(by: { (rank($0.path), $0.path) < (rank($1.path), $1.path) }) where scope.contains(where: file.path.hasPrefix) {
             let target = layout.volume.appending(path: file.path)
             if (try? DurableFiles.sha256(of: target)) == file.sha256 { continue }

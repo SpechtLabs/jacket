@@ -12,8 +12,8 @@ public struct PodLayout: Sendable, Hashable {
     public var music: URL { control.appending(path: "Music", directoryHint: .isDirectory) }
     public var artwork: URL { control.appending(path: "Artwork", directoryHint: .isDirectory) }
     public var device: URL { control.appending(path: "Device", directoryHint: .isDirectory) }
-    /// crate's own record and journal.
-    public var crate: URL { control.appending(path: "crate", directoryHint: .isDirectory) }
+    /// jacket's own record and journal.
+    public var jacket: URL { control.appending(path: "jacket", directoryHint: .isDirectory) }
     public var database: URL { itunes.appending(path: "iTunesDB") }
     public var artworkDatabase: URL { artwork.appending(path: "ArtworkDB") }
     public var playCounts: URL { itunes.appending(path: "Play Counts") }

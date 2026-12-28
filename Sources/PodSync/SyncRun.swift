@@ -72,14 +72,14 @@ final class SyncRun {
 
     private func prepare() throws {
         onEvent(.phase(.cleaningUp))
-        try FileManager.default.createDirectory(at: layout.crate, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: layout.jacket, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: layout.artwork, withIntermediateDirectories: true)
         if let old = Journal.load(layout) {
             let leftovers = Recovery.leftovers(old, layout, database)
             try Recovery.clean(leftovers, layout, step: options.step)
             report.cleaned = leftovers
         }
-        for folder in [layout.itunes, layout.artwork, layout.crate] {
+        for folder in [layout.itunes, layout.artwork, layout.jacket] {
             for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasSuffix(DurableFiles.temporarySuffix) { try DurableFiles.remove(folder.appending(path: name)) }
         }
         try journal.save(layout, step: options.step)
@@ -174,7 +174,7 @@ final class SyncRun {
         try commit(force: true)
     }
 
-    /// Comments and groupings on the iPod aren't crate's business.
+    /// Comments and groupings on the iPod aren't jacket's business.
     private func merge(_ new: TrackTags, into old: TrackTags) -> TrackTags { var t = new; t.comment = old.comment; t.grouping = old.grouping; return t }
 
     private func makeEntry(_ t: LibraryTrack, _ id: UInt64, added: Date) -> RecordEntry {
@@ -341,7 +341,7 @@ final class SyncRun {
     // MARK: Committing
 
     /// Makes everything done so far count. The order matters: audio and pixels, then the artwork database, then
-    /// crate's record, then the music database, and only then the deletions.
+    /// jacket's record, then the music database, and only then the deletions.
     private func commit(force: Bool) throws {
         guard force || uncommitted > 0 else { return }
         try DurableFiles.flushDrive(layout.volume)

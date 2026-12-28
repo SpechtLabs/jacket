@@ -46,7 +46,7 @@ public enum Synth {
     static func le(_ n: Int, _ width: Int) -> [UInt8] { be(n, width).reversed() }
 
     public static func vorbisComment(_ tags: [(String, String)]) -> [UInt8] {
-        let vendor = Array("crate tests".utf8)
+        let vendor = Array("jacket tests".utf8)
         return le(vendor.count, 4) + vendor + le(tags.count, 4) + tags.flatMap { let t = Array("\($0.0)=\($0.1)".utf8); return le(t.count, 4) + t }
     }
     public static func pictureBlock(_ data: Data) -> [UInt8] {

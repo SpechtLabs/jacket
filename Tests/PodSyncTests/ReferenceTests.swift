@@ -5,21 +5,32 @@ import PodDevice
 import Testing
 import TestSupport
 
-/// Compares with libgpod, which runs in a container. Needs Docker and, the first time, the network; switched on with CRATE_REFERENCE=1.
-@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["CRATE_REFERENCE"] != nil)) struct ReferenceTests {
+/// Compares with libgpod, which runs in a container. Needs Docker and, the first time, the network; switched on with JACKET_REFERENCE=1.
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["JACKET_REFERENCE"] != nil)) struct ReferenceTests {
     static let docker = ["/usr/local/bin/docker", "/opt/homebrew/bin/docker", NSHomeDirectory() + "/.orbstack/bin/docker", "/etc/profiles/per-user/\(NSUserName())/bin/docker"].first { FileManager.default.isExecutableFile(atPath: $0) } ?? "docker"
     static let image: Result<String, any Error> = Result {
-        try run(docker, ["build", "-q", "-t", "crate-reference", URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Reference").path])
-        return "crate-reference"
+        try run(docker, ["build", "-q", "-t", "jacket-reference", URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Reference").path])
+        return "jacket-reference"
     }
+    /// Works on a copy in a folder no container has seen: folders shared with a container can report a replaced file's old size.
     func reference(_ arguments: String..., on volume: URL) throws -> String {
-        try run(Self.docker, ["run", "--rm", "--network", "none", "-e", "TZ=UTC", "-v", "\(volume.path):/ipod", Self.image.get(), arguments[0], "/ipod"] + arguments.dropFirst()).output
+        let files = FileManager.default, scratch = Scratch(), copy = scratch.url.appending(path: "ipod", directoryHint: .isDirectory)
+        try files.copyItem(at: volume, to: copy)
+        let output = try run(Self.docker, ["run", "--rm", "--network", "none", "-e", "TZ=UTC", "-v", "\(copy.path):/ipod", Self.image.get(), arguments[0], "/ipod"] + arguments.dropFirst()).output
+        if arguments[0] != "dump" {
+            #expect(!output.contains("CRITICAL") && !output.contains("WARNING"), "\(output)")
+            try files.removeItem(at: volume)
+            try files.copyItem(at: copy, to: volume)
+        }
+        return output
     }
 
     typealias Fields = [String: String]
     func dump(_ volume: URL) throws -> (tracks: [Fields], playlists: [Fields]) {
         var tracks: [Fields] = [], playlists: [Fields] = [], inTracks = true
-        for line in try reference("dump", on: volume).split(separator: "\n") {
+        let output = try reference("dump", on: volume)
+        try #require(output.hasPrefix("track\n"), "libgpod complains: \(output.prefix(1500))")
+        for line in output.split(separator: "\n") {
             if line == "track" { tracks.append([:]); inTracks = true; continue }
             if line == "playlist" { playlists.append([:]); inTracks = false; continue }
             let p = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)

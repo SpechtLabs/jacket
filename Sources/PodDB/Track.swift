@@ -80,7 +80,7 @@ public struct Track: Sendable, Equatable {
     // MARK: Identity and state
 
     public internal(set) var id: UInt32 { get { header.u32(0x10) } set { header.set32(newValue, at: 0x10) } }
-    /// The 64-bit "dbid". Ties the track to its artwork and to crate's own record.
+    /// The 64-bit "dbid". Ties the track to its artwork and to jacket's own record.
     public var persistentID: UInt64 { header.u64(0x70) }
     public var isVisible: Bool { header.u32(0x14) == 1 }
     public var mediaType: UInt32 { header.u32(0xD0) }

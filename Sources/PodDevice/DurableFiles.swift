@@ -16,7 +16,7 @@ public typealias StepHook = @Sendable (String) -> Void
 
 /// Writing that survives a pulled cable: nothing gets its final name before its bytes are safely down.
 public enum DurableFiles {
-    public static let temporarySuffix = ".crate-tmp"
+    public static let temporarySuffix = ".jacket-tmp"
 
     /// Asks the drive itself to empty its cache. HFS+ and FAT both support this.
     public static func flushDrive(_ url: URL) throws {
@@ -43,7 +43,7 @@ public enum DurableFiles {
 
     /// Replaces a file in one go. A reader, or a restart, sees either the old content or the new.
     public static func replace(_ url: URL, with bytes: [UInt8], step: StepHook = { _ in }) throws {
-        let name = url.lastPathComponent, temporary = url.appendingPathExtension("crate-tmp")
+        let name = url.lastPathComponent, temporary = url.appendingPathExtension("jacket-tmp")
         step("write \(name)")
         let fd = open(temporary.path, O_CREAT | O_TRUNC | O_WRONLY, 0o644)
         guard fd >= 0 else { throw FileError("create", temporary.path) }
@@ -77,7 +77,7 @@ public enum DurableFiles {
     /// Returns the SHA-256 of the content.
     @discardableResult
     public static func copy(_ source: URL, to target: URL, readBack: Bool, step: StepHook = { _ in }) throws -> String {
-        let temporary = target.appendingPathExtension("crate-tmp")
+        let temporary = target.appendingPathExtension("jacket-tmp")
         let input = open(source.path, O_RDONLY)
         guard input >= 0 else { throw FileError("open", source.path) }
         defer { close(input) }

@@ -46,7 +46,7 @@ public enum PodMonitor {
 
     /// Owns the Disk Arbitration session. All its state is used on its queue only.
     private final class Watcher: @unchecked Sendable {
-        private let queue = DispatchQueue(label: "crate.pod-monitor")
+        private let queue = DispatchQueue(label: "jacket.pod-monitor")
         private var session: DASession?
         private var pending: DispatchWorkItem?
         private let report: @Sendable () -> Void
@@ -99,7 +99,7 @@ extension Pod {
         var fs = statfs()
         guard statfs(layout.volume.path, &fs) == 0 else { throw FileError("statfs", layout.volume.path) }
         let source = withUnsafeBytes(of: fs.f_mntfromname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        let queue = DispatchQueue(label: "crate.eject")
+        let queue = DispatchQueue(label: "jacket.eject")
         guard source.hasPrefix("/dev/disk"), let session = DASessionCreate(kCFAllocatorDefault),
               let partition = DADiskCreateFromBSDName(kCFAllocatorDefault, session, source), let disk = DADiskCopyWholeDisk(partition)
         else { throw EjectError(status: 0, isBusy: false) }

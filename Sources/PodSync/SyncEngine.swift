@@ -97,7 +97,7 @@ public struct SyncOptions: Sendable {
     /// For tests: called before each step that changes the iPod.
     public var step: StepHook
 
-    public init(backups: BackupStore = BackupStore(folder: BackupStore.standardFolder), workFolder: URL = URL.cachesDirectory.appending(path: "crate/Work", directoryHint: .isDirectory),
+    public init(backups: BackupStore = BackupStore(folder: BackupStore.standardFolder), workFolder: URL = URL.cachesDirectory.appending(path: "jacket/Work", directoryHint: .isDirectory),
                 parallelConversions: Int = max(2, min(8, ProcessInfo.processInfo.activeProcessorCount - 2)), readsBack: Bool = true,
                 tracksPerCommit: Int = 25, secondsPerCommit: Double = 120, writesArtwork: Bool = true, step: @escaping StepHook = { _ in }) {
         self.backups = backups; self.workFolder = workFolder; self.parallelConversions = max(1, parallelConversions); self.readsBack = readsBack
@@ -107,7 +107,7 @@ public struct SyncOptions: Sendable {
 
 /// Carries out a plan. Blocking work happens on a thread of its own.
 public actor SyncEngine {
-    private let queue = DispatchSerialQueue(label: "crate.sync", qos: .userInitiated)
+    private let queue = DispatchSerialQueue(label: "jacket.sync", qos: .userInitiated)
     public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
     private let options: SyncOptions
 
@@ -154,6 +154,6 @@ private final class PodLock {
 /// Keeps the Mac awake.
 private final class WakeAssertion {
     private var id = IOPMAssertionID(0)
-    init() { IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "crate is syncing an iPod" as CFString, &id) }
+    init() { IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "jacket is syncing an iPod" as CFString, &id) }
     func release() { IOPMAssertionRelease(id) }
 }

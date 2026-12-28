@@ -5,5 +5,5 @@ run = "swift test"
 
 [tasks."test:all"]
 description = "Interrupts a sync at every step, and compares with libgpod in a container (needs Docker)"
-env = { CRATE_ALL_STEPS = "1", CRATE_REFERENCE = "1" }
+env = { JACKET_ALL_STEPS = "1", JACKET_REFERENCE = "1" }
 run = "swift test"

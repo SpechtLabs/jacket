@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "crate",
+    name: "jacket",
     platforms: [.macOS(.v26)],
     products: [
         .library(name: "PodDB", targets: ["PodDB"]),
@@ -10,7 +10,7 @@ let package = Package(
         .library(name: "PodSync", targets: ["PodSync"]),
         .library(name: "Convert", targets: ["Convert"]),
         .library(name: "Library", targets: ["Library"]),
-        .executable(name: "crate-cli", targets: ["crate-cli"]),
+        .executable(name: "jacket-cli", targets: ["jacket-cli"]),
     ],
     targets: [
         .target(name: "PodDB"),
@@ -18,13 +18,13 @@ let package = Package(
         .target(name: "Library"),
         .target(name: "Convert", dependencies: ["Library"]),
         .target(name: "PodSync", dependencies: ["PodDB", "PodDevice", "Convert", "Library"]),
-        .executableTarget(name: "crate-cli", dependencies: ["PodDB", "PodDevice", "PodSync", "Convert", "Library"]),
+        .executableTarget(name: "jacket-cli", dependencies: ["PodDB", "PodDevice", "PodSync", "Convert", "Library"]),
         .target(name: "TestSupport", dependencies: ["PodDB", "PodDevice"], path: "Tests/TestSupport"),
         .testTarget(name: "PodDBTests", dependencies: ["PodDB", "TestSupport"], resources: [.copy("Fixtures")]),
         .testTarget(name: "PodDeviceTests", dependencies: ["PodDevice", "PodDB", "TestSupport"]),
         .testTarget(name: "LibraryTests", dependencies: ["Library", "TestSupport"]),
         .testTarget(name: "ConvertTests", dependencies: ["Convert", "Library", "TestSupport"]),
-        .testTarget(name: "PodSyncTests", dependencies: ["PodSync", "PodDevice", "PodDB", "Convert", "Library", "TestSupport", "crate-cli"]),
+        .testTarget(name: "PodSyncTests", dependencies: ["PodSync", "PodDevice", "PodDB", "Convert", "Library", "TestSupport", "jacket-cli"]),
     ],
     swiftLanguageModes: [.v6]
 )

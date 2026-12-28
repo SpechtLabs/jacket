@@ -98,7 +98,7 @@ struct TagCollector {
 }
 
 extension LibraryTags {
-    /// Fills empty fields from sleeve's folder layout: Artist/Album (Year)/1-02 - Title.ext or Artist/Singles/Title.ext.
+    /// Fills empty fields from the usual folder layout: Artist/Album (Year)/1-02 - Title.ext or Artist/Singles/Title.ext.
     mutating func fillIn(from path: String) {
         let parts = path.split(separator: "/").map(String.init)
         guard let file = parts.last else { return }

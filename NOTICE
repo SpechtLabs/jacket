@@ -1,4 +1,4 @@
-crate
+jacket
 
 The steps of the database signature in Sources/PodDB/Hash58.swift follow the file itdb_hash58.c of libgpod,
 which carries this notice:

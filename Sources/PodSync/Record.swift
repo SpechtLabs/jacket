@@ -5,7 +5,7 @@ import Library
 import PodDB
 import PodDevice
 
-/// What crate remembers about a track it put on an iPod.
+/// What jacket remembers about a track it put on an iPod.
 public struct RecordEntry: Sendable, Codable, Hashable {
     public var persistentID: UInt64
     /// Path in the library, relative to its folder.
@@ -19,7 +19,7 @@ public struct RecordEntry: Sendable, Codable, Hashable {
     public var added: Date
 }
 
-/// Everything crate remembers about an iPod. Lives on the iPod, next to the database it describes.
+/// Everything jacket remembers about an iPod. Lives on the iPod, next to the database it describes.
 public struct PodRecord: Sendable, Codable, Hashable {
     public var libraryRoot: String?
     public var lastSync: Date?
@@ -35,14 +35,14 @@ struct RecordFile: Codable {
     var version = 1
     var generations: [Generation]
 
-    static func url(_ layout: PodLayout) -> URL { layout.crate.appending(path: "record.json") }
+    static func url(_ layout: PodLayout) -> URL { layout.jacket.appending(path: "record.json") }
 
     static func load(_ layout: PodLayout, databaseHash: String, database: MusicDatabase) -> PodRecord {
         guard let data = try? Data(contentsOf: url(layout)), let file = try? JSONDecoder().decode(RecordFile.self, from: data), file.version == 1 else { return PodRecord() }
         let present = Set(database.tracks.map(\.persistentID))
         var record: PodRecord
         if let match = file.generations.last(where: { $0.databaseHash == databaseHash }) { record = match.record } else {
-            // Someone else changed the database. Tracks that are still in it under crate's ids are still crate's.
+            // Someone else changed the database. Tracks that are still in it under jacket's ids are still jacket's.
             record = file.generations.last?.record ?? PodRecord()
             let known = Set(record.entries.map(\.persistentID))
             for g in file.generations.dropLast() { record.entries += g.record.entries.filter { !known.contains($0.persistentID) } }
@@ -64,7 +64,7 @@ struct Journal: Codable {
     var files: [String] = []
     var adding: [UInt64] = [], removing: [UInt64] = []
 
-    static func url(_ layout: PodLayout) -> URL { layout.crate.appending(path: "journal.json") }
+    static func url(_ layout: PodLayout) -> URL { layout.jacket.appending(path: "journal.json") }
     static func load(_ layout: PodLayout) -> Journal? { (try? Data(contentsOf: url(layout))).flatMap { try? JSONDecoder().decode(Journal.self, from: $0) } }
     func save(_ layout: PodLayout, step: StepHook) throws { try DurableFiles.replace(Self.url(layout), with: [UInt8](JSONEncoder().encode(self)), step: step) }
 
@@ -88,7 +88,7 @@ public struct PodTrack: Sendable, Codable, Hashable, Identifiable {
     public var persistentID: UInt64
     public var title: String, artist: String, album: String, albumArtist: String
     public var path: String, size: Int
-    /// Nil for music that crate didn't put there.
+    /// Nil for music that jacket didn't put there.
     public var record: RecordEntry?
     public var id: UInt64 { persistentID }
 }
@@ -107,10 +107,10 @@ public struct PodState: Sendable, Codable, Hashable {
     public var databaseHash: String
     public var readAt: Date
 
-    public var crateTracks: [PodTrack] { tracks.filter { $0.record != nil } }
+    public var jacketTracks: [PodTrack] { tracks.filter { $0.record != nil } }
     public var otherTracks: [PodTrack] { tracks.filter { $0.record == nil } }
 
-    /// Reads an iPod's database and crate's record. Changes nothing and needs no permission to write.
+    /// Reads an iPod's database and jacket's record. Changes nothing and needs no permission to write.
     public init(reading pod: Pod) throws {
         let bytes = try DurableFiles.contents(pod.layout.database), database = try MusicDatabase(parsing: bytes)
         self.init(pod: pod, database: database, hash: DurableFiles.sha256(bytes))
@@ -145,7 +145,7 @@ enum Recovery {
         let used = Set(database.tracks.map { $0.path.lowercased() })
         return journal.files.filter { p in
             guard !used.contains(p.lowercased()), let url = layout.file(p) else { return false }
-            return [url, url.appendingPathExtension("crate-tmp")].contains { FileManager.default.fileExists(atPath: $0.path) }
+            return [url, url.appendingPathExtension("jacket-tmp")].contains { FileManager.default.fileExists(atPath: $0.path) }
         }
     }
 
@@ -153,7 +153,7 @@ enum Recovery {
         for p in files {
             guard let url = layout.file(p) else { continue }
             step("clean \(url.lastPathComponent)")
-            try DurableFiles.remove(url.appendingPathExtension("crate-tmp"))
+            try DurableFiles.remove(url.appendingPathExtension("jacket-tmp"))
             try DurableFiles.remove(url)
         }
     }
@@ -179,7 +179,7 @@ extension LibraryTags {
 /// The last known state of every iPod, kept on the Mac for planning while they're away.
 public struct PodStateStore: Sendable {
     public let folder: URL
-    public static var standardFolder: URL { URL.applicationSupportDirectory.appending(path: "crate/iPods", directoryHint: .isDirectory) }
+    public static var standardFolder: URL { URL.applicationSupportDirectory.appending(path: "jacket/iPods", directoryHint: .isDirectory) }
     public init(folder: URL = PodStateStore.standardFolder) { self.folder = folder }
 
     public func save(_ state: PodState) throws {

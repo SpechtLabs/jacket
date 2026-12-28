@@ -99,13 +99,13 @@ public struct SyncPlan: Sendable {
     /// Files take up whole blocks.
     static let blockLoss = 16_384
 
-    /// Compares the selection with the iPod. `startFresh` also removes music crate didn't put there; without it that music never appears.
+    /// Compares the selection with the iPod. `startFresh` also removes music jacket didn't put there; without it that music never appears.
     public init(_ selection: Selection, for pod: PodState, startFresh: Bool = false) {
         self.selection = selection
         databaseHash = pod.databaseHash
-        otherLibrary = pod.libraryRoot.flatMap { $0 == selection.libraryRoot.path || pod.crateTracks.isEmpty ? nil : $0 }
+        otherLibrary = pod.libraryRoot.flatMap { $0 == selection.libraryRoot.path || pod.jacketTracks.isEmpty ? nil : $0 }
 
-        let ours = pod.crateTracks
+        let ours = pod.jacketTracks
         var open = Dictionary(uniqueKeysWithValues: ours.map { ($0.persistentID, $0) })
         var match: [Int: PodTrack] = [:]
         let wanted = Self.unique(selection.wanted)

@@ -49,7 +49,7 @@ final class Events: @unchecked Sendable {
         #expect(r.ending == .complete); #expect(r.added == 9); #expect(r.converted == 8); #expect(r.copied == 1); #expect(r.failures.isEmpty); #expect(r.remaining == 0)
         try b.check()
         let db = try b.database, state = try b.state
-        #expect(state.crateTracks.count == 9); #expect(state.otherTracks.count == 3); #expect(state.libraryRoot == b.root.path); #expect(state.lastSync != nil); #expect(state.interruption == nil)
+        #expect(state.jacketTracks.count == 9); #expect(state.otherTracks.count == 3); #expect(state.libraryRoot == b.root.path); #expect(state.lastSync != nil); #expect(state.interruption == nil)
         // Music from elsewhere is byte for byte what it was.
         #expect((Array(db.tracks.prefix(3)) == before.tracks) as Bool)
 
@@ -109,7 +109,7 @@ final class Events: @unchecked Sendable {
         #expect(plan.removals.count == 7); #expect(plan.removals.filter { $0.reason == .unticked }.count == 3); #expect(plan.removals.filter { $0.reason == .smallerEdition(of: "Second (Deluxe)") }.count == 4)
         #expect(plan.count == 7)
         #expect(plan.space.freeAfter == (try b.state.freeSpace) + Int64(plan.removals.reduce(0) { $0 + $1.bytes }) || plan.space.freeAfter > 0)
-        #expect(plan.space.staying + plan.space.removing == Int64(try b.state.crateTracks.reduce(0) { $0 + $1.size }))
+        #expect(plan.space.staying + plan.space.removing == Int64(try b.state.jacketTracks.reduce(0) { $0 + $1.size }))
     }
 
     @Test func movedFilesArentCopiedAgain() async throws {
@@ -134,7 +134,7 @@ final class Events: @unchecked Sendable {
         let r = try await b.sync(control: control) { if case .finished = $0 { control.stopAfterCurrentTrack() } }
         #expect(r.ending == .stopped); #expect(r.added == 1); #expect(r.remaining == 8)
         try b.check()
-        #expect(try b.state.crateTracks.count == 1)
+        #expect(try b.state.jacketTracks.count == 1)
         #expect(try await b.sync().added == 8)
         try b.check()
     }
@@ -268,7 +268,7 @@ final class Events: @unchecked Sendable {
         let plan = SyncPlan(b.selection(l), for: s)
         #expect(plan.space.isTooMuch)
         await #expect(throws: SyncError.tooMuchSelected(bytes: -plan.space.freeAfter)) { try await SyncEngine(options: b.options).run(plan, library: l, access: .checking(b.pod)) }
-        #expect(try b.state.crateTracks.isEmpty)
+        #expect(try b.state.jacketTracks.isEmpty)
     }
 
     @Test func statesAreKeptForLater() async throws {
@@ -296,6 +296,6 @@ final class Events: @unchecked Sendable {
         }
         let r = try await SyncEngine(options: b.options).run(plan, library: l, access: .checking(pod))
         #expect(r.ending == .podFull, "\(r)"); #expect(r.added >= 1); #expect(r.remaining > 0)
-        #expect(try PodHealth(of: pod).isSound); #expect(try PodState(reading: pod).crateTracks.count == r.added)
+        #expect(try PodHealth(of: pod).isSound); #expect(try PodState(reading: pod).jacketTracks.count == r.added)
     }
 }
