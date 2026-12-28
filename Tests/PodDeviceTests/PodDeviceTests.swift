@@ -1,0 +1,188 @@
+import Foundation
+import PodDB
+@testable import PodDevice
+import Testing
+import TestSupport
+
+@Suite struct PodTests {
+    @Test func readsAFolderThatLooksLikeAnIPod() throws {
+        let s = Scratch()
+        #expect(Pod(at: s.url) == nil)
+        let pod = try FakePod.make(at: s.url)
+        #expect(pod.guid == Sample.guid); #expect(pod.guidSource == .sysInfo); #expect(pod.usb == nil)
+        #expect(pod.modelNumber == "C293"); #expect(pod.modelName == "iPod classic 160 GB (late 2009)"); #expect(pod.firmwareVersion == "2.0.5")
+        #expect(pod.capacity > 0); #expect(pod.freeSpace > 0)
+    }
+
+    @Test func prefersTheExtendedFile() throws {
+        let s = Scratch()
+        try FakePod.make(at: s.url)
+        let extended = "<plist><dict>\n<key>FireWireGUID</key>\n<string>000A270011223344</string><key>VisibleBuildID</key><string>2.0.4</string></dict>"
+        try Data(extended.utf8).write(to: PodLayout(volume: s.url).device.appending(path: "SysInfoExtended"))
+        let pod = try #require(Pod(at: s.url))
+        #expect(pod.guid == FireWireGUID("000A270011223344")); #expect(pod.guidSource == .sysInfoExtended); #expect(pod.firmwareVersion == "2.0.4")
+    }
+
+    @Test(arguments: ImageFormat.allCases) func readsAndEjectsVolumes(format: ImageFormat) async throws {
+        let image = try DiskImage(format)
+        let pod = try FakePod.make(at: image.volume)
+        #expect(pod.filesystem == (format == .fat32 ? .fat32 : .hfsPlus)); #expect(!pod.isReadOnly)
+        let handle = try FileHandle(forReadingFrom: pod.layout.database)
+        await #expect(throws: EjectError.self) { try await pod.eject() }
+        #expect(Pod(at: image.volume) != nil)
+        try handle.close()
+        try await pod.eject()
+        image.forget()
+        #expect(Pod(at: image.volume) == nil)
+    }
+
+    @Test func pathsStayInTheMusicFolder() {
+        let l = PodLayout(volume: URL(filePath: "/Volumes/X"))
+        #expect(l.file("iPod_Control/Music/F00/a.mp3")?.path == "/Volumes/X/iPod_Control/Music/F00/a.mp3")
+        for bad in ["", "a.mp3", "iPod_Control/iTunes/iTunesDB", "iPod_Control/Music/../iTunes/iTunesDB", "../x/y", "iPod_Control/Music//a", "iPod_Control/Music/F00/."] { #expect(l.file(bad) == nil) }
+    }
+
+    @Test func reportsConnections() async throws {
+        let s = Scratch()
+        try FakePod.make(at: s.url)
+        for await c in PodMonitor.changes(extraVolumes: [s.url]) {
+            if case .connected(let pod) = c { #expect(pod.guid == Sample.guid) } else { Issue.record("\(c)") }
+            break
+        }
+    }
+}
+
+@Suite struct GateTests {
+    @Test func passesForTheRightDevice() throws {
+        let s = Scratch()
+        let pod = try FakePod.make(at: s.url)
+        let access = try WriteAccess.checking(pod)
+        try access.confirm()
+        // Any change to the database afterwards closes the gate again.
+        var db = Sample.database(1)
+        try Data(db.serialized(signedFor: Sample.guid)).write(to: pod.layout.database)
+        #expect(throws: GateError.changedSinceCheck) { try access.confirm() }
+        #expect(try access.renewed().databaseHash != access.databaseHash)
+    }
+
+    @Test func staysShutOtherwise() throws {
+        let s = Scratch()
+        var pod = try FakePod.make(at: s.url)
+        let database = pod.layout.database, sysInfo = pod.layout.device.appending(path: "SysInfo"), good = try Data(contentsOf: database)
+
+        try Data("FirewireGuid: 0x000A270011223344\n".utf8).write(to: sysInfo)
+        #expect(throws: GateError.signatureMismatch) { try WriteAccess.checking(#require(Pod(at: s.url))) }
+        try Data("nothing here".utf8).write(to: sysInfo)
+        #expect(throws: GateError.noGUID) { try WriteAccess.checking(#require(Pod(at: s.url))) }
+        #expect(throws: GateError.noGUID) { try WriteAccess.initializing(#require(Pod(at: s.url)), named: "x") }
+        try Data("FirewireGuid: 0x\(Sample.guid)\n".utf8).write(to: sysInfo)
+        pod = try #require(Pod(at: s.url))
+
+        var bytes = [UInt8](good)
+        bytes[0x30] = 3
+        try Data(bytes).write(to: database)
+        #expect(throws: GateError.unsupportedSignature(3)) { try WriteAccess.checking(pod) }
+        try good.prefix(good.count / 2).write(to: database)
+        #expect { try WriteAccess.checking(pod) } throws: { if case GateError.unreadableDatabase = $0 { true } else { false } }
+        #expect { try WriteAccess.initializing(pod, named: "x") } throws: { if case GateError.unreadableDatabase = $0 { true } else { false } }
+        // A properly signed database with a count that contradicts its content can't be reproduced.
+        bytes = [UInt8](good)
+        let mhit = try #require(bytes.indices.first { bytes[$0...].starts(with: Array("mhip".utf8)) })
+        bytes[mhit + 0x0C] = 9
+        try Hash58.sign(&bytes, guid: Sample.guid)
+        try Data(bytes).write(to: database)
+        #expect(throws: GateError.notReproducible(offset: 0x58)) { try WriteAccess.checking(pod) }
+        try FileManager.default.removeItem(at: database)
+        #expect(throws: GateError.noDatabase) { try WriteAccess.checking(pod) }
+        // Music files without a database: still not empty.
+        #expect(throws: GateError.notEmpty) { try WriteAccess.initializing(pod, named: "x") }
+    }
+
+    @Test func setsUpAnEmptyIPodOnRequest() throws {
+        let s = Scratch()
+        let device = s.folder("iPod_Control/Device")
+        try Data("FirewireGuid: 0x\(Sample.guid)\n".utf8).write(to: device.appending(path: "SysInfo"))
+        let pod = try #require(Pod(at: s.url))
+        let access = try WriteAccess.initializing(pod, named: "Fresh")
+        let db = try MusicDatabase(parsing: Data(contentsOf: pod.layout.database))
+        #expect(db.deviceName == "Fresh"); #expect(db.tracks.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: pod.layout.music.path).count == 50)
+        try access.confirm()
+        _ = try WriteAccess.initializing(pod, named: "Again")
+        #expect(throws: GateError.notEmpty) { try WriteAccess.initializing(FakePod.make(at: s.url), named: "x") }
+    }
+
+    @Test func refusesReadOnlyVolumes() throws {
+        let image = try DiskImage(.hfsPlusJournaled)
+        try FakePod.make(at: image.volume)
+        try image.detach()
+        try run("/usr/bin/hdiutil", ["attach", image.file.path, "-nobrowse", "-readonly", "-mountpoint", image.volume.path, "-quiet"])
+        #expect(throws: GateError.readOnlyVolume) { try WriteAccess.checking(#require(Pod(at: image.volume))) }
+        try run("/usr/bin/hdiutil", ["detach", image.volume.path, "-quiet"])
+        image.forget()
+    }
+}
+
+@Suite struct BackupTests {
+    @Test func copiesAndRestoresTheDatabases() throws {
+        let s = Scratch(), pod = try FakePod.make(at: s.folder("pod")), store = BackupStore(folder: s.folder("backups"))
+        let original = try Data(contentsOf: pod.layout.database)
+        let backup = try store.create(of: pod)
+        #expect(Set(backup.files.map(\.path)) == ["iPod_Control/iTunes/iTunesDB", "iPod_Control/iTunes/iTunesPrefs", "iPod_Control/Device/SysInfo"])
+        #expect(store.list(for: Sample.guid) == [backup])
+        try store.verify(backup)
+
+        try Data("broken".utf8).write(to: pod.layout.database)
+        try Data("counts of the broken one".utf8).write(to: pod.layout.playCounts)
+        try FileManager.default.removeItem(at: #require(pod.layout.file("iPod_Control/Music/F01/T1.m4a")))
+        #expect(try store.restore(backup, to: pod) == ["iPod_Control/Music/F01/T1.m4a"])
+        #expect(try Data(contentsOf: pod.layout.database) == original)
+        #expect(!FileManager.default.fileExists(atPath: pod.layout.playCounts.path))
+        _ = try WriteAccess.checking(pod)
+    }
+
+    @Test func noticesDamageAndOtherDevices() throws {
+        let s = Scratch(), pod = try FakePod.make(at: s.folder("pod")), store = BackupStore(folder: s.folder("backups"))
+        let backup = try store.create(of: pod)
+        let other = try FakePod.make(at: s.folder("other"), guid: FireWireGUID("000A270011223344")!)
+        #expect(throws: BackupError.otherDevice) { try store.restore(backup, to: other) }
+        try Data("x".utf8).write(to: store.location(of: backup).appending(path: "files/iPod_Control/iTunes/iTunesPrefs"))
+        #expect(throws: BackupError.damaged("iPod_Control/iTunes/iTunesPrefs")) { try store.restore(backup, to: pod) }
+    }
+
+    @Test func copiesEverythingIncludingHiddenFiles() throws {
+        let s = Scratch(), pod = try FakePod.make(at: s.folder("pod")), store = BackupStore(folder: s.folder("backups"))
+        try Data("h".utf8).write(to: pod.layout.volume.appending(path: ".hidden"))
+        try FileManager.default.createDirectory(at: pod.layout.volume.appending(path: "Notes"), withIntermediateDirectories: true)
+        try Data("n".utf8).write(to: pod.layout.volume.appending(path: "Notes/Ünï.txt"))
+        let backup = try store.create(of: pod, scope: .everything)
+        #expect(backup.files.count == 8)
+        #expect(backup.files.contains { $0.path == ".hidden" }); #expect(backup.files.contains { $0.path.hasPrefix("Notes/") })
+        try store.verify(backup)
+    }
+
+    @Test func keepsTheFirstAndTheLatest() throws {
+        let s = Scratch(), pod = try FakePod.make(at: s.folder("pod")), store = BackupStore(folder: s.folder("backups"), keep: 3)
+        let all = try (0..<6).map { try store.create(of: pod, now: Sample.now.addingTimeInterval(Double($0) * 60)).id }
+        #expect(store.list(for: Sample.guid).map(\.id) == [all[5], all[4], all[0]])
+    }
+}
+
+@Suite struct DurableFilesTests {
+    @Test(arguments: ImageFormat.allCases) func replacesAndCopies(format: ImageFormat) throws {
+        let image = try DiskImage(format, megabytes: 40), s = Scratch()
+        let target = image.volume.appending(path: "f")
+        try DurableFiles.replace(target, with: [1, 2, 3])
+        try DurableFiles.replace(target, with: [4])
+        #expect(try DurableFiles.contents(target) == [4])
+        let big = (0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) }
+        let source = s.url.appending(path: "big")
+        try Data(big).write(to: source)
+        #expect(try DurableFiles.copy(source, to: target, readBack: true) == DurableFiles.sha256(big))
+        #expect(try DurableFiles.contents(target) == big)
+        // A full volume leaves neither a new file nor a temporary one.
+        try Data(count: 60_000_000).write(to: source)
+        #expect { try DurableFiles.copy(source, to: image.volume.appending(path: "g"), readBack: false) } throws: { ($0 as? FileError)?.isOutOfSpace == true }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: image.volume.path).filter { !$0.hasPrefix(".") } == ["f"])
+    }
+}
