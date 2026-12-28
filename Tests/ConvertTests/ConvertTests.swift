@@ -138,6 +138,40 @@ import TestSupport
         #expect(throws: ConversionError.damagedSource(seconds: nil)) { try Converter().convert(t, at: url, to: s.url.appending(path: "o.m4a"), target: .lossless) }
     }
 
+    /// Decoders may end early without an error, so a song that comes out too short has to be noticed on the way to AAC too.
+    @Test func damageIsNoticedWhenEncodingAAC() throws {
+        func isDamaged(_ url: URL) -> Bool {
+            do { _ = try Converter().convert(track(url), at: url, to: s.url.appending(path: "o.m4a"), target: .aac(kilobitsPerSecond: 256)); return false } catch ConversionError.damagedSource { return true } catch { return false }
+        }
+        let url = s.url.appending(path: "a.flac")
+        for rate in [44100, 96000] {
+            Synth.flac(Synth.pcm(seconds: 3, rate: rate), rate: rate, to: url)
+            #expect(!isDamaged(url))
+            let good = try Data(contentsOf: url)
+            try good.prefix(good.count / 2).write(to: url)
+            #expect(isDamaged(url), "cut in half at \(rate)")
+            var bad = good
+            for i in good.count / 2..<good.count / 2 + 400 { bad[i] ^= 0x5A }
+            try bad.write(to: url)
+            #expect(isDamaged(url), "damaged at \(rate)")
+        }
+        #expect(!FileManager.default.fileExists(atPath: s.url.appending(path: "o.m4a").path))
+    }
+
+    /// From macOS 27 on, a short file with a bad start already fails before the first sample is read.
+    @Test func damageInAShortFileIsDamageToo() throws {
+        let url = s.url.appending(path: "a.flac")
+        Synth.flac(Synth.pcm(seconds: 0.2), to: url)
+        let good = try Data(contentsOf: url)
+        for place in [0.1, 0.25, 0.5, 0.75, 0.9] {
+            var bad = good
+            let from = Int(Double(good.count) * place)
+            for i in from..<min(good.count, from + 200) { bad[i] ^= 0x55 }
+            try bad.write(to: url)
+            #expect("damaged at \(place)") { try convert(url) } throws: { if case ConversionError.damagedSource = $0 { true } else { false } }
+        }
+    }
+
     @Test func canBeStopped() throws {
         let url = s.url.appending(path: "a.flac")
         Synth.flac(Synth.pcm(seconds: 1), to: url)

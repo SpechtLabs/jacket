@@ -18,7 +18,7 @@ public struct Converter: Sendable {
             case .lossless, .reduced:
                 return try encodeLossless(track, source, output, target, isCancelled)
             case .aac(let rate):
-                return try encodeAAC(source, output, rate, isCancelled)
+                return try encodeAAC(track, source, output, rate, isCancelled)
             }
         } catch {
             try? FileManager.default.removeItem(at: output)
@@ -114,7 +114,7 @@ public struct Converter: Sendable {
 
     // MARK: AAC
 
-    private func encodeAAC(_ source: URL, _ output: URL, _ kilobits: Int, _ isCancelled: @escaping @Sendable () -> Bool) throws -> ConvertedAudio {
+    private func encodeAAC(_ track: LibraryTrack, _ source: URL, _ output: URL, _ kilobits: Int, _ isCancelled: @escaping @Sendable () -> Bool) throws -> ConvertedAudio {
         let reader = try AudioReader(source) {
             let rate = Int($0.mSampleRate)
             return .floats(rate: rate <= 48000 ? Double(rate) : rate % 44100 == 0 ? 44100 : 48000, channels: $0.mChannelsPerFrame)
@@ -124,7 +124,10 @@ public struct Converter: Sendable {
             if isCancelled() { throw ConversionError.cancelled }
             try writer.write(buffer, frames: n)
         }
-        guard reader.position > 0 else { throw ConversionError.damagedSource(seconds: 0) }
+        // Decoders may skip damage or end early without an error. The headers of lossy files and a changed sample rate
+        // leave the exact length open, so a twentieth of a second may be missing.
+        let decoded = Double(reader.position) / reader.client.mSampleRate
+        guard reader.position > 0, decoded > track.format.seconds - 0.05 else { throw ConversionError.damagedSource(seconds: decoded) }
         try writer.close()
         try MP4Layout.moveIndexToFront(output)
         guard let table = AudioReader.packetTable(output), Int(table.mNumberValidFrames) == reader.position else { throw ConversionError.verificationFailed }
