@@ -36,3 +36,8 @@ run = ["bun install", "bun run dev"]
 description = "Build the documentation website"
 dir = "docs"
 run = ["bun install --frozen-lockfile", "bun run build"]
+
+[tasks.docs-check]
+description = "Open every built documentation page in Chrome and fail on script errors"
+dir = "docs"
+run = "bun check-pages.ts"
