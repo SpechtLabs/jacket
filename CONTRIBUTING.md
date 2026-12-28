@@ -32,9 +32,19 @@ The tests make their own audio, databases and disk images. Please keep it that w
 | `Library` | Reads tags, lengths and covers |
 | `Convert` | Turns FLAC into Apple Lossless, Opus and Vorbis into AAC |
 | `PodSync` | Works out what to change, and changes it |
+| `JacketModel` | Everything the app shows and does, without the window, and the demo |
+| `JacketApp` | The window. The product is called `jacket` |
 | `jacket-cli` | All of it on the command line |
 
 There are no dependencies outside macOS. Please don't add one without talking about it first.
+
+## Run the app without an iPod
+
+```shell
+swift run jacket --demo selection --appearance dark
+```
+
+The demo has invented music and an invented iPod. It looks for no real one and keeps nothing. Every state of the window is a scene; `Sources/JacketModel/Demo.swift` lists them. The pictures in the README and the documentation come from there, never from a real library.
 
 ## Pull requests
 
