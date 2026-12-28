@@ -255,6 +255,8 @@ final class SyncRun {
 
     private static func convert(_ job: Job, _ source: URL, _ target: URL, _ cancelled: SyncControl) -> Prepared {
         if cancelled.isStopping { return .cancelled }
+        // The system's encoders use large buffers; without this the allocator holds on to more than a gigabyte of them.
+        defer { malloc_zone_pressure_relief(nil, 0) }
         func isUnchanged() -> Bool {
             var fresh = source
             fresh.removeAllCachedResourceValues()

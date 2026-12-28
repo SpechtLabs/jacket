@@ -144,10 +144,14 @@ public struct Converter: Sendable {
         defer { try? out.close() }
         while true {
             if isCancelled() { throw ConversionError.cancelled }
-            let part: Data?
-            do { part = try input.read(upToCount: 1 << 20) } catch { throw ConversionError.unreadable(source.lastPathComponent) }
-            guard let part, !part.isEmpty else { break }
-            try out.write(contentsOf: part)
+            let isEnd = try autoreleasepool {
+                let part: Data?
+                do { part = try input.read(upToCount: 1 << 20) } catch { throw ConversionError.unreadable(source.lastPathComponent) }
+                guard let part, !part.isEmpty else { return true }
+                try out.write(contentsOf: part)
+                return false
+            }
+            if isEnd { break }
         }
     }
 

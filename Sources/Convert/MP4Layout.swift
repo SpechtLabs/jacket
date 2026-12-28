@@ -37,9 +37,11 @@ enum MP4Layout {
                 try input.seek(toOffset: a.start)
                 var left = a.size
                 while left > 0 {
-                    guard let part = try input.read(upToCount: Int(min(left, 1 << 20))), !part.isEmpty else { throw ConversionError.damagedSource(seconds: nil) }
-                    try out.write(contentsOf: part)
-                    left -= UInt64(part.count)
+                    try autoreleasepool {
+                        guard let part = try input.read(upToCount: Int(min(left, 1 << 20))), !part.isEmpty else { throw ConversionError.damagedSource(seconds: nil) }
+                        try out.write(contentsOf: part)
+                        left -= UInt64(part.count)
+                    }
                 }
             }
             for a in atoms[..<audio] { try copy(a) }
