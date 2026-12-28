@@ -1,0 +1,58 @@
+import AppKit
+import JacketModel
+import SwiftUI
+
+struct MenuCommands: Commands {
+    @Bindable var model: AppModel
+    @Bindable var window: WindowState
+    private var undo: UndoManager? { NSApp.keyWindow?.undoManager }
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("Choose Library Folder\u{2026}") { window.isChoosingLibrary = true }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(model.isSyncing)
+            Button("Rescan Library") { model.rescan() }.keyboardShortcut("r").disabled(model.isSyncing || model.libraryFolder == nil)
+        }
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Tick All") { model.setAll(true, undo: undo) }.disabled(!model.canChangeTicks || model.library == nil)
+            Button("Untick All") { model.setAll(false, undo: undo) }.disabled(!model.canChangeTicks || model.library == nil)
+        }
+        CommandGroup(before: .sidebar) {
+            Button("Selection") { model.show(.selection) }.keyboardShortcut("1")
+            Button("Changes") { model.show(.changes) }.keyboardShortcut("2")
+            Button("Past Syncs") { model.show(.pastSyncs) }.keyboardShortcut("3")
+            Divider()
+            Button(window.showsInspector ? "Hide Inspector" : "Show Inspector") { window.showsInspector.toggle() }.keyboardShortcut("i", modifiers: [.command, .option])
+            Toggle("Show Only Ticked", isOn: $model.showsOnlyTicked).keyboardShortcut("t", modifiers: [.command, .option])
+            Divider()
+        }
+        CommandMenu("iPod") {
+            Button("Sync Now") { model.sync() }.keyboardShortcut("s", modifiers: [.command, .option]).disabled(!model.syncButton.isEnabled || model.syncButton.role != .sync)
+            Button("Stop After This Track") { model.stop() }.keyboardShortcut(".").disabled(!model.isSyncing || model.running?.isStopping == true)
+            Divider()
+            Button("Eject") { model.eject() }.keyboardShortcut("e").disabled(!model.canEject)
+            Button("Show iPod in Finder") { Actions.showPod(model) }.disabled(model.connectedPod == nil)
+            Divider()
+            Button("Forget This iPod\u{2026}") { model.askToForget() }.disabled(!model.canForget)
+        }
+    }
+}
+
+/// Actions that need AppKit.
+@MainActor enum Actions {
+    static func showPod(_ model: AppModel) { if let v = model.connectedPod?.volume { NSWorkspace.shared.open(v) } }
+    static func show(_ path: String, _ model: AppModel) {
+        guard let root = model.library?.root else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([root.appending(path: path)])
+    }
+    static func perform(_ action: NoteAction, _ model: AppModel, _ window: WindowState) {
+        guard !model.perform(action) else { return }
+        switch action {
+        case .chooseLibrary: window.isChoosingLibrary = true
+        case .showPodInFinder: showPod(model)
+        case .openMusic:
+            if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Music") { NSWorkspace.shared.openApplication(at: app, configuration: .init()) }
+        default: break
+        }
+    }
+}

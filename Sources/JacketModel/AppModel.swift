@@ -1,0 +1,581 @@
+import Convert
+import Foundation
+import Library
+import Observation
+import PodSync
+
+public enum Screen: Sendable, Hashable { case selection, changes, pastSyncs, artists, albums, singles }
+
+public enum LibraryState: Sendable, Equatable {
+    /// No folder chosen yet.
+    case unset
+    case scanning(done: Int, total: Int)
+    case ready
+    /// The folder has no audio.
+    case empty
+    case unreachable(String)
+}
+
+/// Everything the window shows, and what its buttons do.
+@MainActor @Observable public final class AppModel {
+    @ObservationIgnored private let backend: any Backend
+    @ObservationIgnored private let preferences: Preferences
+    /// Where jacket keeps its own files.
+    @ObservationIgnored public let home: URL
+    @ObservationIgnored private let states: PodStateStore
+    /// Called when a sync is over, for the notification and the announcement.
+    @ObservationIgnored public var onSyncEnd: (@MainActor (PastSync) -> Void)?
+    /// Called when the app may quit after the person chose to finish the track first.
+    @ObservationIgnored public var onReadyToQuit: (@MainActor () -> Void)?
+
+    public var screen = Screen.selection { didSet { if screen != oldValue, !isLibraryScreen { search = "" } } }
+    public var search = "" { didSet { if search != oldValue { rebuildRows() } } }
+    public var showsOnlyTicked = false { didSet { rebuildRows() } }
+    /// Rows picked in the table.
+    public var selectedRows: Set<String> = []
+    public var alert: AppAlert?
+
+    public private(set) var libraryState = LibraryState.unset
+    public private(set) var libraryFolder: URL?
+    public private(set) var library: Library?
+    public private(set) var catalog = Catalog()
+    public private(set) var ticks = Ticks()
+    public private(set) var device = Device.none
+    /// The connected iPod's content, or the last known one's.
+    public private(set) var podState: PodState?
+    public private(set) var plan: SyncPlan?
+    public private(set) var rows: [SelectionRow] = []
+    public private(set) var changeRows: [ChangeRow] = []
+    public private(set) var capacity: CapacityModel?
+    public private(set) var running: RunningSync?
+    /// Rows of the running sync; the plan changes when it's over.
+    public private(set) var runningRows: [ChangeRow] = []
+    public private(set) var pastSyncs: [PastSync] = []
+    /// The sync that just ended, until something changes.
+    public private(set) var latest: PastSync?
+    public private(set) var showsWelcome = false
+    public private(set) var isEjecting = false
+
+    private var ticked: Set<String> = []
+    private var startFresh = false
+    private var allowsMusic: Set<String> = []
+    private var ejectedID: String?
+    private var ejectProblem: (title: String, text: String)?
+    private var syncProblem: String?
+    private var podProblem: String?
+    private var isBusy = false
+    @ObservationIgnored private var control: SyncControl?
+    @ObservationIgnored private var deviceTask: Task<Void, Never>?
+    @ObservationIgnored private var lateDevice: Task<Void, Never>?
+    @ObservationIgnored private var scanNumber = 0
+    @ObservationIgnored private var wantsToQuit = false
+    /// How long a disk may take to appear after the iPod shows up on the cable.
+    @ObservationIgnored var mountPatience = Duration.seconds(10)
+
+    public init(backend: any Backend, preferences: Preferences, home: URL) {
+        self.backend = backend; self.preferences = preferences; self.home = home
+        states = PodStateStore(folder: home.appending(path: "iPods", directoryHint: .isDirectory))
+        if let data = try? Data(contentsOf: ticksFile), let t = try? JSONDecoder().decode(Ticks.self, from: data) { ticks = t }
+        if let data = try? Data(contentsOf: historyFile), let h = try? JSONDecoder().decode([PastSync].self, from: data) { pastSyncs = h }
+        podState = states.all().first
+    }
+
+    public static var standardHome: URL { URL.applicationSupportDirectory.appending(path: "jacket", directoryHint: .isDirectory) }
+    private var ticksFile: URL { home.appending(path: "ticks.json") }
+    private var historyFile: URL { home.appending(path: "history.json") }
+    public var isDemo: Bool { backend.isDemo }
+
+    private func save(_ value: some Encodable, to file: URL) {
+        try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(value).write(to: file, options: .atomic)
+    }
+
+    // MARK: Starting
+
+    /// Watches for iPods and opens the library. Call once.
+    public func start() {
+        guard deviceTask == nil else { return }
+        let stream = backend.devices()
+        deviceTask = Task { [weak self] in for await d in stream { self?.received(d) } }
+        if let path = preferences.libraryPath {
+            libraryFolder = URL(filePath: path, directoryHint: .isDirectory)
+            // Without a rescan the folder is still listed once: the list of files is needed, and unchanged files come from the cache.
+            openLibrary(mounting: false)
+        }
+    }
+
+    // MARK: Library
+
+    public func chooseLibrary(_ url: URL) {
+        guard !isSyncing else { return }
+        preferences.libraryPath = url.path
+        preferences.libraryBookmark = try? url.bookmarkData()
+        libraryFolder = url
+        openLibrary(mounting: false)
+    }
+
+    public func rescan() { if !isSyncing, libraryFolder != nil { openLibrary(mounting: true) } }
+
+    private func openLibrary(mounting: Bool) {
+        scanNumber += 1
+        let number = scanNumber, path = preferences.libraryPath, bookmark = preferences.libraryBookmark, backend = backend, isFirst = library == nil
+        if isFirst { libraryState = .scanning(done: 0, total: 0) }
+        Task { [weak self] in
+            guard let root = backend.isDemo ? path.map({ URL(filePath: $0, directoryHint: .isDirectory) })
+                : await Task.detached(operation: { Preferences.resolve(path: path, bookmark: bookmark, mounting: mounting) }).value else { return }
+            do {
+                let found = try await backend.scan(root) { done, total in
+                    guard done % 25 == 0 || done == total else { return }
+                    Task { @MainActor in
+                        guard let self, number == self.scanNumber, case .scanning(let before, _) = self.libraryState, done >= before else { return }
+                        self.libraryState = .scanning(done: done, total: total)
+                    }
+                }
+                guard let self, number == scanNumber, !isSyncing else { return }
+                opened(found)
+            } catch {
+                guard let self, number == scanNumber else { return }
+                libraryState = .unreachable(root.path)
+                refresh()
+            }
+        }
+    }
+
+    private func opened(_ found: Library) {
+        library = found
+        libraryFolder = found.root
+        preferences.libraryPath = found.root.path
+        guard !found.tracks.isEmpty else { libraryState = .empty; catalog = Catalog(); refresh(); return }
+        catalog = Catalog(found)
+        ticks.learn(catalog)
+        save(ticks, to: ticksFile)
+        if !preferences.hasSeenWelcome { showsWelcome = true; preferences.hasSeenWelcome = true }
+        libraryState = .ready
+        refresh()
+    }
+
+    public var isLibraryScreen: Bool { screen != .changes && screen != .pastSyncs }
+    var filter: LibraryFilter { switch screen { case .albums: .albums; case .singles: .singles; default: .artists } }
+
+    // MARK: Ticks
+
+    public var canChangeTicks: Bool { !isSyncing }
+    public static let lockedHelp = "You can change the selection when the sync is done."
+
+    /// Ticks or unticks rows. `name` goes into the Undo menu.
+    public func setTick(_ paths: [String], _ on: Bool, name: String, undo: UndoManager?) {
+        guard canChangeTicks, !paths.isEmpty else { return }
+        apply(ticks: { var t = ticks; t.set(paths, on); return t }(), name: "\(on ? "Tick" : "Untick") \(name)", undo: undo)
+    }
+
+    private func apply(ticks new: Ticks, name: String, undo: UndoManager?) {
+        guard canChangeTicks else { return }
+        let old = ticks
+        undo?.registerUndo(withTarget: self) { model in MainActor.assumeIsolated { model.apply(ticks: old, name: name, undo: undo) } }
+        undo?.setActionName(name)
+        ticks = new
+        save(ticks, to: ticksFile)
+        latest = nil
+        refresh()
+    }
+
+    public func toggle(_ ids: Set<String>, undo: UndoManager?) {
+        let picked = Self.find(ids, in: rows)
+        guard !picked.isEmpty else { return }
+        setTick(Array(Set(picked.flatMap(\.paths))), !picked.allSatisfy { $0.tick == .on }, name: picked.count == 1 ? picked[0].name : Wording.count(picked.count, "Row"), undo: undo)
+    }
+
+    public func setAll(_ on: Bool, undo: UndoManager?) { setTick(library?.tracks.map(\.path) ?? [], on, name: "All", undo: undo) }
+
+    static func find(_ ids: Set<String>, in rows: [SelectionRow]) -> [SelectionRow] {
+        rows.flatMap { ids.contains($0.id) ? [$0] : find(ids, in: $0.children) }
+    }
+
+    /// The album the inspector shows.
+    public var inspected: Album? {
+        guard selectedRows.count == 1, let row = Self.find(selectedRows, in: rows).first else { return nil }
+        return row.albumID.flatMap(catalog.album)
+    }
+    public func isTicked(_ t: LibraryTrack) -> Bool { ticked.contains(t.path) }
+
+    /// "On the iPod since 12 March", "Will be added", "Stays home".
+    public func whereabouts(_ album: Album) -> String {
+        let row = RowBuilder(catalog: catalog, ticked: ticked, adding: adding, removing: removing, aacBitRate: aacBitRate).rows(.artists).flatMap(\.children).first { $0.id == album.id }
+        switch row?.change { case .add: return "Will be added"; case .remove: return "Will be removed"; case .both: return "Will change"; case nil: break }
+        let sources = Set(album.tracks.map(\.path)), dates = podState?.jacketTracks.compactMap { $0.record }.filter { sources.contains($0.source) }.map(\.added) ?? []
+        guard let first = dates.min() else { return "Stays home" }
+        return "On the iPod since " + first.formatted(Date.FormatStyle(locale: Wording.locale).day().month(.wide))
+    }
+
+    /// Takes a line out of the plan: what would be added stays home, what would be removed stays on.
+    public func leaveOut(_ row: ChangeRow, undo: UndoManager?) {
+        guard let paths = leaveOutPaths(row) else { return }
+        setTick(paths, row.section == .remove, name: row.album, undo: undo)
+    }
+    public func canLeaveOut(_ row: ChangeRow) -> Bool { canChangeTicks && leaveOutPaths(row) != nil }
+    /// The first file at home that a line is about.
+    public func libraryPath(of row: ChangeRow) -> String? {
+        row.changes.lazy.compactMap { c in switch c.kind { case .add(let t, _, _), .update(let t, _): t.path; case .remove: nil } }.first
+    }
+    private func leaveOutPaths(_ row: ChangeRow) -> [String]? {
+        let known = Set(library?.tracks.map(\.path) ?? [])
+        let paths = row.changes.compactMap { c -> String? in
+            switch c.kind {
+            // A replacement or an update can't be skipped without removing the track.
+            case .add(let t, _, let old): old == nil ? t.path : nil
+            case .remove(let p): p.record.map(\.source).flatMap { known.contains($0) ? $0 : nil }
+            case .update: nil
+            }
+        }
+        return paths.count == row.changes.count ? paths : nil
+    }
+
+    // MARK: Plan
+
+    private var adding: Set<String> { Set(plan?.additions.compactMap { if case .add(let t, _, _) = $0.kind { t.path } else { nil } } ?? []) }
+    private var removing: Set<String> { Set(plan?.removals.compactMap { if case .remove(let p) = $0.kind { p.record?.source } else { nil } } ?? []) }
+
+    /// Works everything out again: ticked tracks, plan, rows and bar.
+    private func refresh() {
+        guard !isSyncing else { return }
+        ticked = []
+        let skip = skipsSmallerEditions
+        for album in catalog.artists.flatMap(\.albums) { for t in album.tracks where ticks.isTicked(t, in: album, skippingSmallerEditions: skip) { ticked.insert(t.path) } }
+        plan = makePlan()
+        changeRows = plan.map(ChangeRow.rows) ?? []
+        capacity = podState.map { CapacityModel($0, plan: plan, isConnected: connectedPod != nil) }
+        rebuildRows()
+    }
+
+    private func rebuildRows() {
+        rows = RowBuilder(catalog: catalog, ticked: ticked, adding: adding, removing: removing, aacBitRate: aacBitRate, search: search, onlyTicked: showsOnlyTicked).rows(filter)
+    }
+    /// The table shows another part of the library after a click in the sidebar.
+    public func show(_ s: Screen) { guard s != screen else { return }; screen = s; if isLibraryScreen { rebuildRows() } }
+
+    private func makePlan() -> SyncPlan? {
+        // Never plan against a library that isn't there: everything would look deleted.
+        guard let library, libraryState == .ready, let podState, isLeftAlone == false, !isUnknown else { return nil }
+        var wanted: [Selection.Wanted] = [], leftOut: [String: Selection.LeftOut] = [:]
+        for album in catalog.artists.flatMap(\.albums) {
+            let fullerStays = album.fuller.flatMap(catalog.album)?.tracks.allSatisfy { ticked.contains($0.path) } ?? false
+            for t in album.tracks {
+                if ticked.contains(t.path) { wanted.append(.init(t, cause: ticks.cause(t))) } else { leftOut[t.path] = fullerStays ? .smallerEdition(of: album.fullerTitle) : .unticked }
+            }
+        }
+        return SyncPlan(Selection(libraryRoot: library.root, wanted: wanted, leftOut: leftOut, aacBitRate: aacBitRate), for: podState, startFresh: startFresh)
+    }
+
+    // MARK: Device
+
+    public var connectedPod: ConnectedPod? { if case .pod(let p) = device { p } else { nil } }
+    public var podName: String { connectedPod?.name ?? podState?.name ?? "No iPod" }
+    private var podID: String? { connectedPod?.id ?? podState?.guid?.description }
+    private var isLeftAlone: Bool { podID.map { preferences.podDecisions[$0] == false } ?? false }
+    /// Has music from elsewhere, none from jacket, and nobody has said what to do with it.
+    private var isUnknown: Bool {
+        guard let pod = connectedPod, let s = pod.state else { return false }
+        return s.jacketTracks.isEmpty && s.lastSync == nil && !s.otherTracks.isEmpty && preferences.podDecisions[pod.id] == nil
+    }
+
+    func received(_ new: Device) {
+        // The engine notices by itself when the iPod goes away during a sync.
+        guard !isSyncing else { return }
+        lateDevice?.cancel()
+        if case .withoutDisk = new, ejectedID == nil, device != .withoutDisk {
+            // Right after plugging in, the disk needs a moment.
+            lateDevice = Task { [weak self, mountPatience] in try? await Task.sleep(for: mountPatience); if !Task.isCancelled { self?.settle(.withoutDisk) } }
+            return
+        }
+        settle(new)
+    }
+
+    private func settle(_ new: Device) {
+        let before = connectedPod?.id
+        device = new
+        switch new {
+        case .none: ejectedID = nil; ejectProblem = nil; podProblem = nil
+        case .withoutDisk: break
+        case .pod(let p):
+            if p.id != before { ejectedID = nil; ejectProblem = nil; startFresh = false; latest = nil; syncProblem = nil; podProblem = nil }
+            podState = p.state
+            if let s = p.state { try? states.save(s) }
+            if p.id != before {
+                if p.problem == .unreadable { alert = .unreadablePod } else if isUnknown { alert = .unknownPod(name: p.name, songs: p.state?.otherTracks.count ?? 0) }
+            }
+        }
+        refresh()
+    }
+
+    private func lookAgain() async { settle(await backend.currentDevice()) }
+
+    /// Looks at the iPod and at Music's settings again, for example when the app comes to the front.
+    public func appBecameActive() {
+        guard !isSyncing, !isBusy, connectedPod?.musicMaySync == true || connectedPod?.problem != nil else { return }
+        Task { await lookAgain() }
+    }
+
+    public func decide(use: Bool, erase: Bool = false) {
+        guard let pod = connectedPod else { return }
+        preferences.podDecisions[pod.id] = use
+        startFresh = erase
+        alert = nil
+        if erase { screen = .changes }
+        refresh()
+    }
+    public func askToErase() { if let p = connectedPod { alert = .erase(name: p.name, songs: p.state?.otherTracks.count ?? 0) } }
+
+    // MARK: Sync
+
+    public var isSyncing: Bool { running != nil }
+
+    public var syncButton: SyncButton {
+        if let running { return running.isStopping ? SyncButton(title: "Stopping\u{2026}", role: .stop, isEnabled: false, help: "The current track is being finished") : SyncButton(title: "Stop after this track", role: .stop, isEnabled: true, help: "Stopping is safe: finished tracks stay") }
+        func off(_ title: String, _ help: String) -> SyncButton { SyncButton(title: title, role: .sync, isEnabled: false, help: help) }
+        guard let pod = connectedPod else { return off("Sync", "Connect an iPod to sync") }
+        if isBusy || isEjecting { return off("Sync", "One moment") }
+        if pod.problem != nil { return off("Sync", "jacket can't write to this iPod") }
+        if isLeftAlone || isUnknown { return off("Sync", "jacket leaves this iPod alone") }
+        guard let plan else { return off("Sync", "Your library isn't available") }
+        if plan.isEmpty { return off("Up to date", "The iPod matches your selection") }
+        if plan.space.isTooMuch { return off("Sync", "\(Wording.size(-plan.space.freeAfter)) too much. Untick something first.") }
+        if pod.musicMaySync, !allowsMusic.contains(pod.id) { return off("Sync", "Music may sync this iPod at the same time") }
+        return SyncButton(title: "Sync \(Wording.count(plan.count, "change"))", role: .sync, isEnabled: true, help: "Make \(pod.name) match your selection")
+    }
+
+    public func pressSyncButton() {
+        let b = syncButton
+        guard b.isEnabled else { return }
+        if b.role == .stop { stop() } else { sync() }
+    }
+
+    public func stop() { control?.stopAfterCurrentTrack(); running?.isStopping = true }
+
+    public func sync() {
+        guard syncButton.isEnabled, syncButton.role == .sync, let plan, let library, let pod = connectedPod else { return }
+        let control = SyncControl(), backend = backend
+        self.control = control
+        runningRows = changeRows
+        running = RunningSync(plan)
+        latest = nil; syncProblem = nil; ejectProblem = nil; showsWelcome = false
+        screen = .changes
+        let (events, feed) = AsyncStream.makeStream(of: SyncEvent.self)
+        Task {
+            async let result: Result<SyncReport, any Error> = {
+                defer { feed.finish() }
+                do { return .success(try await backend.sync(plan, library: library, pod: pod, control: control) { feed.yield($0) }) } catch { return .failure(error) }
+            }()
+            for await e in events { running?.apply(e) }
+            await ended(await result, pod: pod)
+        }
+    }
+
+    private func ended(_ result: Result<SyncReport, any Error>, pod: ConnectedPod) async {
+        guard let run = running else { return }
+        let rows = runningRows, now = await backend.currentDevice()
+        running = nil; runningRows = []; control = nil
+        startFresh = false
+        switch result {
+        case .success(let report):
+            let past = PastSync(report, rows: rows, run: run, pod: pod)
+            pastSyncs.insert(past, at: 0)
+            pastSyncs = Array(pastSyncs.prefix(200))
+            save(pastSyncs, to: historyFile)
+            settle(now)
+            latest = past
+            ticks.settle(podState?.jacketTracks.compactMap { $0.record?.source } ?? [])
+            save(ticks, to: ticksFile)
+            onSyncEnd?(past)
+            if report.ending == .libraryUnreachable { libraryState = .unreachable(library?.root.path ?? ""); refresh() }
+            if report.failures.contains(where: { $0.failure == .sourceChanged || $0.failure == .sourceUnreadable }) { openLibrary(mounting: false) }
+            if preferences.ejectAfterSync, report.ending == .complete, report.failures.isEmpty, !wantsToQuit { await ejectNow() }
+        case .failure(let error):
+            settle(now)
+            syncProblem = Wording.sync(error)
+        }
+        if wantsToQuit { onReadyToQuit?() }
+    }
+
+    /// Whether the app may quit now. If a sync runs, asks first.
+    public func mayQuit() -> Bool {
+        if isSyncing { alert = .quitDuringSync; return false }
+        return !isBusy
+    }
+    public func finishTrackAndQuit() { wantsToQuit = true; stop(); if !isSyncing { onReadyToQuit?() } }
+
+    // MARK: Eject, set up, forget
+
+    public var canEject: Bool { connectedPod != nil && !isSyncing && !isBusy && !isEjecting }
+
+    public func eject() { if canEject { Task { await ejectNow() } } }
+
+    private func ejectNow() async {
+        guard let pod = connectedPod else { return }
+        isEjecting = true
+        ejectProblem = nil
+        do {
+            try await backend.eject(pod)
+            ejectedID = pod.id
+            device = .none
+            refresh()
+        } catch {
+            ejectProblem = ("The iPod is still in use by another app", "Quit Finder windows or apps that show the iPod and try again.")
+        }
+        isEjecting = false
+    }
+
+    private func work(_ body: @escaping @MainActor () async throws -> Void) {
+        guard !isSyncing, !isBusy else { return }
+        isBusy = true
+        podProblem = nil
+        Task {
+            do { try await body() } catch { podProblem = Wording.gate(error) }
+            isBusy = false
+            await lookAgain()
+        }
+    }
+
+    public func setUpPod() {
+        guard let pod = connectedPod, pod.problem == .needsSetup else { return }
+        work { [backend] in try await backend.setUp(pod, name: pod.name) }
+    }
+
+    public var canForget: Bool { podState != nil && !isSyncing && !isBusy }
+    public func askToForget() { if canForget { alert = .forget(name: podName, isConnected: connectedPod != nil) } }
+    public func forgetPod() {
+        alert = nil
+        guard canForget, let id = podID else { return }
+        preferences.podDecisions[id] = nil
+        if let guid = podState?.guid { states.forget(guid) }
+        if let pod = connectedPod { latest = nil; work { [backend] in try await backend.forget(pod) } } else { podState = states.all().first; refresh() }
+    }
+
+    // MARK: Text
+
+    public var title: String {
+        switch screen { case .selection: "Selection"; case .changes: "Changes"; case .pastSyncs: "Past Syncs"; case .artists: "Artists"; case .albums: "Albums"; case .singles: "Singles" }
+    }
+
+    public var subtitle: String {
+        if let running { return "Syncing since \(Wording.time(running.started)). Don't unplug yet." }
+        let last = podState?.lastSync.map { " Last synced \(Wording.day($0))." } ?? ""
+        if ejectedID != nil { return "\(podName) is safe to unplug." }
+        guard connectedPod != nil else { return podState == nil ? "No iPod connected." : "Not connected.\(last)" }
+        if screen == .changes, let plan, !plan.isEmpty { return "Connected. \(Wording.count(plan.count, "change")) waiting." }
+        return "Connected.\(last)"
+    }
+
+    /// "2,443 of 2,565 tracks ticked, 62.6 GB", for when no iPod has been seen yet.
+    public var tickedSummary: String {
+        guard let library else { return "" }
+        let bytes = library.tracks.filter { ticked.contains($0.path) }.reduce(0) { $0 + ConversionTarget(for: $1.format, aacBitRate: aacBitRate).estimatedSize(of: $1) }
+        return "\(ticked.count.formatted(.number.locale(Wording.locale))) of \(Wording.count(library.tracks.count, "track")) ticked, \(Wording.size(bytes)) on an iPod"
+    }
+
+    public var changeCount: Int { running.map { $0.total - $0.done } ?? plan?.count ?? 0 }
+
+    public var notes: [Note] {
+        var out: [Note] = []
+        if case .unreachable(let path) = libraryState {
+            out.append(Note("library", .warning, "jacket can't reach your library", "It was at \(path). If it's on a server, that may not be connected. The iPod isn't affected.", [.retryLibrary, .chooseLibrary]))
+        }
+        if isSyncing { return out }
+        if let e = ejectProblem { out.append(Note("eject", .warning, e.title, e.text, [.tryEject])) }
+        if case .withoutDisk = device, ejectedID == nil {
+            out.append(Note("disk", .warning, "This iPod is connected but jacket can't see its disk",
+                            "Open the iPod in Finder and tick \u{201C}Enable disk use\u{201D}, then plug it in again. If macOS asked whether jacket may use removable volumes, allow it in System Settings, Privacy & Security, Files and Folders.", [.checkPod]))
+        }
+        if let pod = connectedPod {
+            switch pod.problem {
+            case .needsSetup: out.append(Note("setup", .info, "This iPod has no music database yet", "jacket can set it up. That adds folders and an empty database and removes nothing.", [.setUpPod]))
+            case .unreadable: out.append(Note("unreadable", .warning, "jacket can't read this iPod's music database", "It may be damaged. jacket won't write to the iPod in this state.", [.showPodInFinder, .checkPod]))
+            case .refused(let why): out.append(Note("refused", .warning, "jacket won't write to this iPod", why, [.checkPod]))
+            case nil:
+                if pod.musicMaySync, !allowsMusic.contains(pod.id) {
+                    out.append(Note("music", .warning, "Music may sync this iPod by itself", "It would replace what jacket puts there. In Music's settings, under Devices, tick \u{201C}Prevent iPods, iPhones and iPads from syncing automatically\u{201D}.", [.openMusic, .checkMusicAgain, .allowMusic]))
+                }
+            }
+            if isLeftAlone || isUnknown { out.append(Note("alone", .info, "jacket leaves this iPod alone", "It has music from another library.", [.usePod])) }
+        }
+        if let podProblem { out.append(Note("pod", .warning, "That didn't work", podProblem)) }
+        if let syncProblem { out.append(Note("sync", .warning, "The sync ended early", syncProblem, [.dismiss("sync")])) }
+        if let latest { out += Self.notes(after: latest, changesLeft: changeCount) }
+        if latest == nil, let i = podState?.interruption {
+            let files = i.leftovers.isEmpty ? "" : " \(Wording.count(i.leftovers.count, "half-copied file")) will be cleaned up at the next sync."
+            out.append(Note("interrupted", .warning, "The last sync was cut off", "\(i.done) of \(Wording.count(i.total, "track")) made it and they play.\(files) The rest are listed in Changes.", screen == .changes ? [] : [.showChanges]))
+        }
+        if let other = plan?.otherLibrary {
+            out.append(Note("other", .warning, "This iPod was filled from another library folder", "It was \(other). Syncing makes the iPod match your current selection.", (screen == .changes ? [] : [.showChanges]) + [.leavePodAlone]))
+        }
+        if let state = connectedPod?.state, state.tracks.isEmpty, let plan, !plan.isEmpty, screen == .changes {
+            out.append(Note("first", .info, "First sync to this iPod", "\(Wording.count(plan.count, "track")), \(Wording.size(plan.space.adding)). It can take hours, and you can stop at any time."))
+        }
+        if showsWelcome, isLibraryScreen, libraryState == .ready {
+            out.append(Note("welcome", .info, "Everything is ticked to start with", "Except smaller editions of albums you have in a fuller one. Untick what should stay home.", [.dismiss("welcome")]))
+        }
+        if let n = library?.problems.count, n > 0, isLibraryScreen, !dismissed.contains("problems") {
+            out.append(Note("problems", .warning, "\(Wording.count(n, "file")) in your library can't be read", library!.problems.prefix(3).map { ($0.path as NSString).lastPathComponent }.joined(separator: ", ") + (n > 3 ? " and \(n - 3) more" : "") + ". jacket leaves \(n == 1 ? "it" : "them") out.", [.dismiss("problems")]))
+        }
+        return out
+    }
+    private var dismissed: Set<String> = []
+
+    static func notes(after past: PastSync, changesLeft: Int) -> [Note] {
+        let r = past.report, done = r.added + r.removed + r.updated
+        var out: [Note] = []
+        let made = "\(done) of \(Wording.count(r.total, "track"))"
+        switch r.ending {
+        case .complete: break
+        case .stopped: out.append(Note("stopped", .info, "Stopped at \(made)", "The iPod is fine and plays everything that made it. \(r.remaining == 1 ? "The other one is" : "The other \(r.remaining) are") still listed below."))
+        case .podFull: out.append(Note("full", .warning, "The iPod filled up sooner than expected", "\(made) are on it and play. Untick something and sync again.", [.showSelection]))
+        case .libraryUnreachable: out.append(Note("gone", .warning, "The library went away during the sync", "\(made) made it and play. The rest waits until the library is back."))
+        case .podRefusedFile: out.append(Note("refusedFile", .warning, "The iPod stopped accepting files at track \(done + r.failures.count + 1)", "Nothing already on it was harmed. Old iPod disks do this when they're failing. Try once more, and if it happens again, check the disk in Disk Utility."))
+        }
+        let changed = r.failures.filter { $0.failure == .sourceChanged }, broken = r.failures.filter { $0.failure != .sourceChanged }
+        if !broken.isEmpty {
+            let first = past.rows.flatMap(\.tracks).first { $0.status == .failed && !$0.note.contains("changed in the library") }?.note ?? ""
+            out.append(Note("failed", .warning, "\(Wording.count(broken.count, "track")) didn't make it", first + (r.ending == .complete ? " Everything else is on the iPod." : ""), [.showFailed]))
+        }
+        if !changed.isEmpty { out.append(Note("changed", .info, "The library changed while syncing", "jacket finished with what it had. \(Wording.count(changesLeft, "more change", "more changes")) \(changesLeft == 1 ? "is" : "are") waiting now.")) }
+        if r.artworkSkipped { out.append(Note("artwork", .warning, "Covers were left out", "The iPod's cover database can't be read, so jacket didn't touch it.")) }
+        return out
+    }
+
+    /// Carries out what a note's button says, apart from the ones only the window can do. Returns whether it did.
+    @discardableResult public func perform(_ action: NoteAction) -> Bool {
+        switch action {
+        case .retryLibrary, .rescan: openLibrary(mounting: true)
+        case .showChanges: show(.changes)
+        case .showSelection: show(.selection)
+        case .showFailed: show(.pastSyncs)
+        case .sync: sync()
+        case .checkMusicAgain, .checkPod: Task { await lookAgain() }
+        case .allowMusic: if let p = connectedPod { allowsMusic.insert(p.id) }
+        case .usePod: if let p = connectedPod { alert = .unknownPod(name: p.name, songs: p.state?.otherTracks.count ?? 0) }
+        case .leavePodAlone: decide(use: false)
+        case .setUpPod: setUpPod()
+        case .tryEject: eject()
+        case .dismiss("welcome"): showsWelcome = false
+        case .dismiss("sync"): syncProblem = nil
+        case .dismiss(let id): dismissed.insert(id)
+        case .chooseLibrary, .openMusic, .showPodInFinder: return false
+        }
+        return true
+    }
+
+    public func cover(_ track: LibraryTrack) async -> Data? {
+        guard let library else { return nil }
+        return await backend.cover(of: track, in: library)
+    }
+
+    // MARK: Settings
+
+    private var settingsVersion = 0
+    private func setting<T>(_ get: () -> T) -> T { _ = settingsVersion; return get() }
+    private func change(_ set: () -> Void) { set(); settingsVersion += 1; latest = nil; refresh() }
+
+    public var aacBitRate: Int { get { setting { preferences.aacBitRate } } set { change { preferences.aacBitRate = newValue } } }
+    public var skipsSmallerEditions: Bool { get { setting { preferences.skipSmallerEditions } } set { change { preferences.skipSmallerEditions = newValue } } }
+    public var ejectsAfterSync: Bool { get { setting { preferences.ejectAfterSync } } set { preferences.ejectAfterSync = newValue; settingsVersion += 1 } }
+    public var notifies: Bool { get { setting { preferences.notify } } set { preferences.notify = newValue; settingsVersion += 1 } }
+}
