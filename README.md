@@ -1,7 +1,9 @@
 # jacket
 
 Puts a music library on an iPod classic (2007 to 2009, USB product 1261) without Finder or Music.
-This package is the part without an interface: libraries and a command-line tool.
+A Mac app, and the same thing as a command-line tool.
+
+![The list of changes before a sync](docs/images/changes-light.png)
 
 It writes to an iPod only after signing the iPod's own database in memory and getting the very same bytes.
 No real iPod has been written to yet.
@@ -13,6 +15,8 @@ No real iPod has been written to yet.
 | `Library` | reads tags, lengths and covers of FLAC, MP3, Opus, Vorbis and M4A |
 | `Convert` | FLAC to Apple Lossless (16 bit, 48 kHz at most), Opus and Vorbis to AAC; MP3 and AAC stay as they are |
 | `PodSync` | works out what to change, and changes it |
+| `JacketModel` | everything the app shows and does, without the window; also the demo |
+| `JacketApp` | the app's window; the product is called `jacket` |
 | `jacket-cli` | all of it on the command line; `jacket-cli help` lists the commands |
 
 There are no dependencies outside macOS. The library is any folder of tagged music files, laid out as
@@ -27,6 +31,17 @@ macOS 26 and Xcode 27.
     swift build -c release
     swift test
     mise run test:all     # every interruption point, and the comparison with libgpod; needs Docker
+
+`swift build -c release --product jacket --arch arm64 --arch x86_64` builds the app's program for both kinds of Mac.
+`scripts/icon.sh [file.icns]` draws the icon.
+
+### Demo
+
+    swift run jacket --demo [scene] [--appearance light|dark]
+
+runs on invented music and an invented iPod. It looks for no real iPod and keeps nothing. Scenes:
+`selection`, `changes`, `syncing`, `done`, `stopped`, `interrupted`, `up-to-date`, `too-much`, `past`, `first-run`, `scanning`, `library-missing`, `no-ipod`, `never-ipod`, `no-disk`, `unknown-ipod`, `new-ipod`, `unreadable`, `music`, `other-library`.
+In debug builds `--capture file.png` takes a picture of the window and quits; the pictures in `docs/images` come from there.
 
 Tests make their own audio, databases and disk images.
 

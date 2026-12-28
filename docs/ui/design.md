@@ -456,3 +456,13 @@ First run adds one step after the scan: "**Tell the Music app about the folder, 
 5. **Play counts and ratings** made on the iPod are ignored. Say so in the README; some people expect them back.
 6. **The library lives on a NAS.** A first sync reads 65 GB over the network. Time estimates need the real throughput, and the "library folder missing" state will be common on a laptop.
 7. **The name** is decided: jacket. A playlist cover app of the same name exists, which matters only if this one is ever distributed.
+
+## Where the app differs
+
+- The folder-for-Finder fallback isn't built. It's only needed if writing to the iPod turns out to be impossible.
+- There's no setting for rescanning when the app opens. It always lists the folder, and unchanged files come from a cache.
+- Singles can be opened to tick single tracks.
+- An iPod without a music database gets a "Set up this iPod" button.
+- If Music may sync the iPod by itself, a note says so and Sync waits for "Check again" or "Sync anyway".
+- Half-copied files from an interrupted sync are removed at the start of the next sync, not when the iPod is plugged in.
+- The accent colour is made in code instead of an asset catalogue, so the app has no resource bundle.
