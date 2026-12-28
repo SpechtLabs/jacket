@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>de.specht-labs.jacket</string>
+	<key>CFBundleName</key>
+	<string>jacket</string>
+	<key>CFBundleDisplayName</key>
+	<string>jacket</string>
+	<key>CFBundleExecutable</key>
+	<string>jacket</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<!-- scripts/package.sh fills in both versions. -->
+	<key>CFBundleShortVersionString</key>
+	<string>0.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.music</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<!-- macOS shows these when jacket first opens the iPod or the library. -->
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>jacket reads your iPod and puts the music you picked on it.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>jacket reads your music library. It never changes it.</string>
+</dict>
+</plist>
