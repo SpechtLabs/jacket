@@ -14,6 +14,10 @@ public struct LibraryFormat: Sendable, Hashable, Codable {
     public var sampleCount: Int
     /// Average over the audio data, in kbit/s.
     public var kilobitsPerSecond: Int
+    public init(codec: LibraryCodec, sampleRate: Int, channels: Int, bitsPerSample: Int?, sampleCount: Int, kilobitsPerSecond: Int) {
+        self.codec = codec; self.sampleRate = sampleRate; self.channels = channels; self.bitsPerSample = bitsPerSample
+        self.sampleCount = sampleCount; self.kilobitsPerSecond = kilobitsPerSecond
+    }
     public var seconds: Double { sampleRate > 0 ? Double(sampleCount) / Double(sampleRate) : 0 }
     public var isLossless: Bool { codec == .flac || codec == .appleLossless }
 }
@@ -32,6 +36,7 @@ public struct LibraryCover: Sendable, Hashable, Codable {
     /// Picture file relative to the library folder; nil if the picture is inside the audio file.
     public var file: String?
     public var sha256: String
+    public init(file: String?, sha256: String) { self.file = file; self.sha256 = sha256 }
 }
 
 /// One audio file of the library.
@@ -46,6 +51,10 @@ public struct LibraryTrack: Sendable, Hashable, Codable, Identifiable {
     public var cover: LibraryCover?
     /// Identifies the audio regardless of tags and file name.
     public var audioID: String
+
+    public init(path: String, size: Int, modified: Int64, format: LibraryFormat, tags: LibraryTags, cover: LibraryCover?, audioID: String) {
+        self.path = path; self.size = size; self.modified = modified; self.format = format; self.tags = tags; self.cover = cover; self.audioID = audioID
+    }
 
     public var id: String { path }
     /// Folder relative to the library: the album, or an artist's "Singles".

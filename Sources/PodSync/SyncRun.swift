@@ -178,8 +178,7 @@ final class SyncRun {
     private func merge(_ new: TrackTags, into old: TrackTags) -> TrackTags { var t = new; t.comment = old.comment; t.grouping = old.grouping; return t }
 
     private func makeEntry(_ t: LibraryTrack, _ id: UInt64, added: Date) -> RecordEntry {
-        RecordEntry(persistentID: id, source: t.path, audioID: t.audioID, tagsHash: t.tags.podHash, coverHash: artwork == nil ? entries[id]?.coverHash : t.cover?.sha256, sourceCodec: t.format.codec,
-                    recordingID: t.tags.recordingID, releaseID: t.tags.releaseID, added: added)
+        RecordEntry(t, persistentID: id, coverHash: artwork == nil ? entries[id]?.coverHash : t.cover?.sha256, added: added)
     }
 
     // MARK: Adding
