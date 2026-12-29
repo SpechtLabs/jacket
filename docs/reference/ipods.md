@@ -6,7 +6,7 @@ createTime: 2026/12/29 00:30:00
 permalink: /reference/ipods/
 ---
 
-jacket was built for the iPod classic first. It can also write to most older iPods with a screen, but nobody has tried that on a real one yet.
+jacket was built for the iPod classic first. It can also write to most older iPods with a screen, but nobody has tried that on a real one of those yet.
 
 | Model | Years | Works |
 | ----- | ----- | ----- |
@@ -21,7 +21,7 @@ jacket was built for the iPod classic first. It can also write to most older iPo
 | iPod shuffle, all generations | 2005 to 2017 | No, not until it's tested |
 | iPod touch | 2007 to 2022 | No, it has no disk mode |
 
-- "Yes" means that jacket is written for this model. The tests run on disk images laid out like an iPod.
+- "Yes" means that jacket is written for this model. It works end to end on a real 160 GB classic from September 2009. The automatic tests run on disk images laid out like an iPod.
 - "Experimental" means that jacket follows what other projects found out about the model. jacket's output was compared with that of [libgpod](https://github.com/strawberrymusicplayer/strawberry-libgpod) on disk images, never on a device. jacket says so and asks once before the first sync.
 
 Before the first write, jacket has to rebuild the iPod's own database byte for byte, signature included, whatever the model. If it can't, it doesn't write.

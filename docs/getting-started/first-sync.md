@@ -9,7 +9,7 @@ permalink: /getting-started/first-sync/
 In this tutorial you put one album on an iPod, look at what jacket did, and take it off again. Reckon with a quarter of an hour.
 
 ::: warning jacket is new
-Its database code has been compared with another program's and interrupted at every step, but only on disk images, never on a real iPod. Start with an iPod whose music you still have somewhere else.
+It works end to end on a real iPod classic from September 2009, and its database code has been interrupted at every step on disk images. That's still only one iPod, so start with an iPod whose music you still have somewhere else.
 :::
 
 You need a Mac with macOS 26, an iPod with its cable, and a folder of tagged music. The iPod classic is the one jacket was built for. For most others jacket is an experiment, and it asks you once whether you want to try; see [Which iPods](../reference/ipods.md).

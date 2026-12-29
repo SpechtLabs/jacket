@@ -21,8 +21,8 @@ The iPod classic still sounds good, holds 160 GB and never asks for a subscripti
 
 jacket is one app for all of it. Point it at your music folder, tick what you want to take along, and press Sync.
 
-> [!WARNING]
-> jacket is new. Its database code has been checked against libgpod and interrupted at every step, but only on disk images, never on a real iPod. It was built for the iPod classic; support for older iPods and the nano is experimental. Try it with an iPod whose music you also have somewhere else.
+> [!NOTE]
+> jacket works end to end on a real iPod: a 160 GB classic from September 2009. Its database code has also been checked against libgpod and interrupted at every step on disk images. Older iPods and the nano are experimental, and nobody has tried jacket on one of those yet. It's still new, so keep a copy of your music somewhere else.
 
 ## What you can rely on
 

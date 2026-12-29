@@ -52,4 +52,4 @@ The tests build an iPod as a disk image and kill the program at each of the 93 s
 
 That's for the classic. The other models write the same way, apart from covers: the fifth-generation iPod and the second mini go through every step too, the rest through a sample.
 
-A disk image isn't an iPod. It can't show how the drive behaves when it loses power with data in its own cache, and it can't play a song.
+A disk image isn't an iPod. It can't show how the drive behaves when it loses power with data in its own cache, and it can't play a song. That jacket works outside the tests has been shown on one real iPod so far, a 160 GB classic from September 2009.
