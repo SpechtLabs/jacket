@@ -24,8 +24,9 @@ public func run(_ program: String, _ arguments: [String], environment: [String: 
 /// A folder that goes away with the test.
 public final class Scratch: Sendable {
     public let url: URL
-    public init() {
-        url = URL.temporaryDirectory.appending(path: "jacket-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+    /// The name says which process the folder belongs to, see ``DiskImage/detachOrphans()``.
+    public init(owner: Int32 = getpid()) {
+        url = URL.temporaryDirectory.appending(path: "jacket-test-\(owner)-\(UUID().uuidString)", directoryHint: .isDirectory)
         try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
     deinit { try? FileManager.default.removeItem(at: url) }
@@ -42,19 +43,21 @@ public enum ImageFormat: String, CaseIterable, Sendable { case hfsPlusJournaled 
 public final class DiskImage: @unchecked Sendable {
     public let file: URL
     public private(set) var volume: URL
-    private let scratch = Scratch()
+    private let scratch: Scratch
     private var attached = false
 
-    public init(_ format: ImageFormat, megabytes: Int = 60) throws {
+    public init(_ format: ImageFormat, megabytes: Int = 60, owner: Int32 = getpid()) throws {
+        scratch = Scratch(owner: owner)
         file = scratch.url.appending(path: "disk.dmg")
         volume = scratch.url.appending(path: "mount", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: volume, withIntermediateDirectories: true)
-        try Self.alone(["create", "-size", "\(megabytes)m", "-fs", format.rawValue, "-volname", "JACKETTEST", "-layout", "NONE", file.path])
+        try Self.alone { try Self.hdiutil(["create", "-size", "\(megabytes)m", "-fs", format.rawValue, "-volname", "JACKETTEST", "-layout", "NONE", file.path]) }
         try attach()
     }
 
     /// Another image with the same content as this one has on disk right now.
     public init(cloning other: DiskImage) throws {
+        scratch = Scratch()
         file = scratch.url.appending(path: "disk.dmg")
         volume = scratch.url.appending(path: "mount", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: volume, withIntermediateDirectories: true)
@@ -64,22 +67,48 @@ public final class DiskImage: @unchecked Sendable {
 
     /// One disk is made, attached or detached at a time, by all test processes together. macOS 26 mounts FAT32 through its
     /// service fskitd, which can crash when several come and go at once ("no mountable file systems", or a hang).
-    private static func alone(_ arguments: [String]) throws {
+    private static func alone(_ work: () throws -> Void) throws {
         let fd = open(URL.temporaryDirectory.appending(path: "jacket-test-hdiutil.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         guard fd >= 0, flock(fd, LOCK_EX) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(fd) }
-        try run("/usr/bin/hdiutil", arguments)
+        try work()
+    }
+    private static func hdiutil(_ arguments: [String]) throws { try run("/usr/bin/hdiutil", arguments) }
+
+    /// A test process that was killed leaves its images attached. This detaches them, and only them: the image has to be in a
+    /// folder made by ``Scratch``, whose process is gone. Images of a running test process and all others stay.
+    public static func detachOrphans() throws { try alone(detachOrphansNow) }
+
+    private static func detachOrphansNow() throws {
+        let output = try run("/usr/bin/hdiutil", ["info", "-plist"]).output
+        guard let start = output.range(of: "<?xml"), let info = try PropertyListSerialization.propertyList(from: Data(output[start.lowerBound...].utf8), format: nil) as? [String: Any] else { return }
+        for image in info["images"] as? [[String: Any]] ?? [] {
+            guard let path = image["image-path"] as? String, isOrphan(path), let entities = image["system-entities"] as? [[String: Any]],
+                  let device = entities.compactMap({ $0["dev-entry"] as? String }).min(by: { $0.count < $1.count }) else { continue }
+            // Another try comes with the next image.
+            try? hdiutil(["detach", device, "-force"])
+        }
+    }
+
+    static func isOrphan(_ image: String) -> Bool {
+        let folder = URL(filePath: image).deletingLastPathComponent(), name = folder.lastPathComponent.split(separator: "-", maxSplits: 3)
+        guard folder.deletingLastPathComponent().resolvingSymlinksInPath().path == URL.temporaryDirectory.resolvingSymlinksInPath().path,
+              name.count == 4, name[0] == "jacket", name[1] == "test", let owner = Int32(name[2]), owner > 0, UUID(uuidString: String(name[3])) != nil else { return false }
+        return kill(owner, 0) != 0 && errno == ESRCH
     }
 
     public func attach(readOnly: Bool = false) throws {
-        try Self.alone(["attach", file.path, "-nobrowse", "-mountpoint", volume.path] + (readOnly ? ["-readonly"] : ["-owners", "off"]))
+        try Self.alone {
+            try Self.detachOrphansNow()
+            try Self.hdiutil(["attach", file.path, "-nobrowse", "-mountpoint", volume.path] + (readOnly ? ["-readonly"] : ["-owners", "off"]))
+        }
         attached = true
     }
     public func detach(force: Bool = false) throws {
         guard attached else { return }
         var last: CommandFailed?
         for attempt in 0..<20 {
-            do { try Self.alone(["detach", volume.path] + (force || attempt > 10 ? ["-force"] : [])); attached = false; return } catch let e as CommandFailed { last = e; Thread.sleep(forTimeInterval: 0.2) }
+            do { try Self.alone { try Self.hdiutil(["detach", volume.path] + (force || attempt > 10 ? ["-force"] : [])) }; attached = false; return } catch let e as CommandFailed { last = e; Thread.sleep(forTimeInterval: 0.2) }
         }
         throw last!
     }
