@@ -38,6 +38,8 @@ Until you press Sync, nothing is gone. The page and the button say how many song
 
 If jacket filled this iPod from another folder, for example because you moved the library, it tells you. **Review the changes** shows what would be replaced. If you only moved the folder, choose the new place in Settings; songs that didn't change stay where they are.
 
+The new folder may hold the same music in another format, for example FLAC in place of Apple Lossless. jacket then compares the samples. If a song sounds exactly the same, its copy on the iPod stays, and only tags and cover are updated. The report counts these songs as kept.
+
 ## Give the iPod away, or use it with Finder again
 
 **iPod > Forget This iPod…** makes jacket forget what it put there. The music stays. Finder and Music can take over the iPod, but they usually insist on erasing it first.

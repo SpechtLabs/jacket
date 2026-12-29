@@ -91,7 +91,7 @@ public enum Wording {
         case .unticked: "You unticked it."
         case .newInLibrary: "New in the library."
         case .noLongerInLibrary: "No longer in the library."
-        case .betterCopy(let a, let b): "\(isBetter(a, b) ? "Better" : "Another") copy in the library: \(codec(a)) became \(codec(b))."
+        case .betterCopy(let a, let b): "\(isBetter(a, b) ? "Better" : "Another") copy in the library: \(codec(a)) became \(codec(b))." + (isLossless(a) && isLossless(b) ? " What sounds the same stays on the iPod." : "")
         case .audioChanged: "The audio changed in the library."
         case .smallerEdition(let of): "Smaller edition. Everything on it is on \(of), which stays."
         case .tagsChanged: "\(count(n, "track")) with new tags in the library."
@@ -100,6 +100,7 @@ public enum Wording {
         case .startingFresh: "Music jacket didn't put there. You chose to start fresh."
         }
     }
+    private static func isLossless(_ c: LibraryCodec) -> Bool { c == .flac || c == .appleLossless }
     private static func isBetter(_ a: LibraryCodec, _ b: LibraryCodec) -> Bool {
         func rank(_ c: LibraryCodec) -> Int { switch c { case .flac, .appleLossless: 2; case .opus, .aac, .vorbis: 1; case .mp3: 0 } }
         return rank(b) > rank(a)

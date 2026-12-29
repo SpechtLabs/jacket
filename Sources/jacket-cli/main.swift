@@ -361,7 +361,7 @@ func main() async throws {
         faults.report()
         #endif
         if let now = Pod(at: pod.layout.volume) { try PodStateStore(folder: args.home.appending(path: "iPods", directoryHint: .isDirectory)).save(PodState(reading: now)) }
-        print("\(report.ending.rawValue): \(report.added) added (\(report.converted) converted), \(report.removed) removed, \(report.updated) updated, \(report.failures.count) failed, \(report.remaining) not reached; \(size(report.bytesAdded)) in \(Int(report.ended.timeIntervalSince(report.started))) s")
+        print("\(report.ending.rawValue): \(report.added) added (\(report.converted) converted), \(report.kept ?? 0) kept, \(report.removed) removed, \(report.updated) updated, \(report.failures.count) failed, \(report.remaining) not reached; \(size(report.bytesAdded)) in \(Int(report.ended.timeIntervalSince(report.started))) s")
         if !report.playCounts.isEmpty { print("from the iPod: \(report.playCounts.plays) plays, \(report.playCounts.skips) skips, \(report.playCounts.ratings) ratings") }
         if !report.cleaned.isEmpty { print("removed \(report.cleaned.count) files left over from a sync that was cut off") }
         if !report.coversMissing.isEmpty { print("\(report.coversMissing.count) covers couldn't be read") }

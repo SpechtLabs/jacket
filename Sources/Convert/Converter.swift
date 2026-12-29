@@ -26,6 +26,20 @@ public struct Converter: Sendable {
         }
     }
 
+    // MARK: Comparing
+
+    /// Whether two Apple Lossless files hold the same samples. Anything that can't be read or isn't 16 bit counts as different.
+    public static func haveSameSamples(_ a: URL, _ b: URL) -> Bool {
+        func open(_ url: URL) -> AudioReader? { try? AudioReader(url) { .integers(rate: $0.mSampleRate, channels: $0.mChannelsPerFrame, bits: 16) } }
+        guard let x = open(a), let y = open(b), [x, y].allSatisfy({ $0.format.mFormatID == kAudioFormatAppleLossless && $0.format.mFormatFlags == kAppleLosslessFormatFlag_16BitSourceData }),
+              x.format.mSampleRate == y.format.mSampleRate, x.format.mChannelsPerFrame == y.format.mChannelsPerFrame else { return false }
+        let p = SampleBuffer(bytes: 1 << 17), q = SampleBuffer(bytes: 1 << 17), frame = Int(x.client.mBytesPerFrame)
+        while true {
+            guard let n = try? x.read(into: p), let m = try? y.read(into: q), n == m, memcmp(p.memory, q.memory, n * frame) == 0 else { return false }
+            if n == 0 { return x.position > 0 }
+        }
+    }
+
     // MARK: Lossless
 
     private func encodeLossless(_ track: LibraryTrack, _ source: URL, _ output: URL, _ target: ConversionTarget, _ isCancelled: @escaping @Sendable () -> Bool) throws -> ConvertedAudio {

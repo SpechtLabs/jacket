@@ -246,6 +246,7 @@ final class SyncRun {
             case .ready(let audio):
                 defer { try? FileManager.default.removeItem(at: audio.url) }
                 do {
+                    if try keep(job, audio) { onEvent(.finished(job.change.id)); break }
                     guard pod.currentFreeSpace() > Int64(audio.size) + SyncPlan.reserve / 2 else { report.ending = .podFull; break }
                     try copy(job, audio)
                     onEvent(.finished(job.change.id))
@@ -277,6 +278,22 @@ final class SyncRun {
             guard isUnchanged() else { try? FileManager.default.removeItem(at: target); return .failed(.sourceChanged) }
             return .ready(audio)
         } catch ConversionError.cancelled { return .cancelled } catch ConversionError.unreadable { return .failed(.sourceUnreadable) } catch ConversionError.damagedSource(let s) { return .failed(isUnchanged() ? .sourceDamaged(at: s) : .sourceChanged) } catch ConversionError.unsupportedChannels(let n) { return .failed(.notSupported("\(n) channels")) } catch { return .failed(.notSupported("\(error)")) }
+    }
+
+    /// Leaves the copy on the iPod where it is if the new one has the same samples, for example after Apple Lossless
+    /// became FLAC in the library. Reading it is quicker than writing, and easier on an old disk.
+    private func keep(_ job: Job, _ audio: ConvertedAudio) throws -> Bool {
+        let t = job.track
+        guard audio.codec == .appleLossless, job.replacing != nil, let entry = entries[job.id], entry.sourceCodec == .flac || entry.sourceCodec == .appleLossless,
+              let old = database.track(persistentID: job.id), old.sampleRate == audio.sampleRate, old.milliseconds == audio.milliseconds,
+              let file = layout.file(old.path), Converter.haveSameSamples(file, audio.url) else { return false }
+        try database.updateTrack(persistentID: job.id) { $0.tags = merge(t.tags.podTags, into: $0.tags); $0.dateModified = PodTime(.now) }
+        if entry.coverHash != t.cover?.sha256 || !old.hasArtwork { try setCover(t, on: job.id) }
+        entries[job.id] = makeEntry(t, job.id, added: entry.added)
+        report.kept = (report.kept ?? 0) + 1
+        done += 1
+        uncommitted += 1
+        return true
     }
 
     private func copy(_ job: Job, _ audio: ConvertedAudio) throws {
