@@ -25,4 +25,4 @@ Both formats are fine: *Mac OS Extended*, from an iPod set up on a Mac, and *FAT
 - Older models with a click wheel don't check a signature. Supporting them would be possible, but nobody has tried it with jacket.
 - The shuffle uses a different database.
 
-jacket recognises the model and refuses to write to anything else.
+jacket recognises every iPod with a click wheel, every mini, nano and shuffle, and the ones before them. It draws the one you connect in its own shape and colour, and refuses to write to anything but a classic. If an iPod doesn't say which colour it is, you can pick it under the drawing.
