@@ -25,7 +25,7 @@ private struct Heading: View {
     let section: ChangeSection, rows: [ChangeRow]
     var body: some View {
         let h = ChangeRow.heading(section, rows)
-        HStack(alignment: .firstTextBaseline) { Text(h.title).font(.headline).foregroundStyle(.primary); Text(h.detail).foregroundStyle(.secondary) }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+        HStack(alignment: .firstTextBaseline) { Text(h.title).font(.headline).foregroundStyle(.primary); Text(h.detail).foregroundStyle(.secondary) }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader).alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 }
 
@@ -34,8 +34,8 @@ private struct PlannedList: View {
     @Environment(\.undoManager) private var undo
     var body: some View {
         List {
-            if let latest = model.latest { Section { Text(latest.sum).font(.headline).monospacedDigit() } }
-            if model.connectedPod == nil { Section { Text("These will happen at the next sync.").foregroundStyle(.secondary) } }
+            if let latest = model.latest { Section { Text(latest.sum).font(.headline).monospacedDigit().listRowSeparator(.hidden) } }
+            if model.connectedPod == nil { Section { Text("These will happen at the next sync.").foregroundStyle(.secondary).listRowSeparator(.hidden) } }
             ForEach(ChangeSection.shown) { section in
                 let rows = model.changeRows.filter { $0.section == section }
                 if !rows.isEmpty {
@@ -43,7 +43,7 @@ private struct PlannedList: View {
                 }
             }
         }
-        .listStyle(.inset)
+        .listStyle(.inset).scrollEdgeEffectStyle(.hard, for: .top)
     }
 
     @ViewBuilder private func menu(_ row: ChangeRow) -> some View {
@@ -55,35 +55,53 @@ private struct PlannedList: View {
     }
 }
 
+/// Mark, cover, album, artist and a sentence: a line in Changes and in Past Syncs.
+private struct AlbumLine<Mark: View>: View {
+    let albumID: String, title: String, artist: String, detail: String, trailing: String
+    var isStrong = false
+    let model: AppModel
+    @ViewBuilder var mark: Mark
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            mark.frame(width: 18, height: 18).accessibilityHidden(true)
+            Cover(albumID: albumID, size: 40, model: model)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(title).fontWeight(isStrong ? .bold : .medium).layoutPriority(1)
+                    Text(artist).foregroundStyle(.secondary)
+                }.lineLimit(1)
+                Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+            }.padding(.top, 2)
+            Spacer(minLength: 12)
+            Text(trailing).monospacedDigit().foregroundStyle(.secondary).contentTransition(.numericText()).padding(.top, 2)
+        }.padding(.vertical, 3)
+    }
+}
+
 private struct ChangeLine: View {
     let row: ChangeRow, status: RunningSync.RowStatus?
     @State private var isOpen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         DisclosureGroup(isExpanded: $isOpen) {
             ForEach(row.changes) { c in
                 HStack { Text(c.title); Spacer(); if c.bytes > 0 { Text(Wording.size(c.bytes)).monospacedDigit().foregroundStyle(.secondary) } }
             }
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                mark.frame(width: 16).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title).fontWeight(isCurrent ? .bold : .regular)
-                    Text(detail).font(.callout).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text(trailing).monospacedDigit().foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 2)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(row.section.spoken) \(row.title). \(detail) \(trailing)")
+            AlbumLine(albumID: row.albumID, title: row.album, artist: row.artist, detail: detail, trailing: trailing, isStrong: isCurrent, model: model) { mark }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(row.section.spoken) \(row.title). \(detail) \(trailing)")
         }
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
+    @Environment(AppModel.self) private var model
     private var isCurrent: Bool { if case .current = status { true } else { false } }
     @ViewBuilder private var mark: some View {
         switch status {
-        case .done: Image(systemName: "checkmark").foregroundStyle(.green).bold()
+        case .done: Image(systemName: "checkmark").foregroundStyle(.green).bold().transition(.scale.combined(with: .opacity))
         case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-        default: Text(row.section.sign).bold().foregroundStyle(Color.jacketAccent)
+        case .current: Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Color.jacketAccent).symbolEffect(.rotate, options: .repeating, isActive: !reduceMotion)
+        default: row.section.mark(13).foregroundStyle(Color.jacketAccent)
         }
     }
     private var detail: String {
@@ -117,7 +135,7 @@ private struct RunningList: View {
                     if !rows.isEmpty { Section { ForEach(rows) { ChangeLine(row: $0, status: running.status($0)).id($0.id) } } header: { Heading(section: section, rows: rows) } }
                 }
             }
-            .listStyle(.inset)
+            .listStyle(.inset).scrollEdgeEffectStyle(.hard, for: .top)
             .onScrollPhaseChange { _, phase in if phase == .interacting { follows = false } }
             .onChange(of: current) { _, id in if follows, let id { withAnimation(reduceMotion ? nil : .default) { reader.scrollTo(id, anchor: .center) } } }
         }
@@ -140,19 +158,20 @@ struct PastSyncList: View {
                         VStack(alignment: .leading, spacing: 2) { Text(line.title); if !line.detail.isEmpty { Text(line.detail).font(.callout).foregroundStyle(.secondary) } }
                         Spacer()
                         Text(line.size).monospacedDigit().foregroundStyle(.secondary)
-                    }.accessibilityElement(children: .combine)
+                    }.accessibilityElement(children: .combine).alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                 }
             }
             ForEach(ChangeSection.shown) { section in
                 let rows = sync.rows.filter { $0.section == section }
-                if !rows.isEmpty { Section(section.spoken) { ForEach(rows) { PastLine(row: $0) } } }
+                if !rows.isEmpty { Section { ForEach(rows) { PastLine(row: $0) } } header: { Text(section.spoken).font(.headline).foregroundStyle(.primary) } }
             }
-        }.listStyle(.inset)
+        }.listStyle(.inset).scrollEdgeEffectStyle(.hard, for: .top)
     }
 }
 
 private struct PastLine: View {
     let row: PastSync.Row
+    @Environment(AppModel.self) private var model
     @State private var isOpen: Bool
     init(row: PastSync.Row) { self.row = row; _isOpen = State(initialValue: row.status == .failed) }
     var body: some View {
@@ -165,13 +184,10 @@ private struct PastLine: View {
                 }
             }
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: symbol(row.status)).foregroundStyle(colour(row.status)).frame(width: 16).accessibilityLabel(words(row.status))
-                VStack(alignment: .leading, spacing: 2) { Text(row.title); Text(row.detail).font(.callout).foregroundStyle(.secondary) }
-                Spacer()
-                if row.bytes > 0 { Text(Wording.size(row.bytes)).monospacedDigit().foregroundStyle(.secondary) }
-            }
-        }
+            AlbumLine(albumID: row.albumID, title: row.album ?? row.title, artist: row.artist ?? "", detail: row.detail, trailing: row.bytes > 0 ? Wording.size(row.bytes) : "", model: model) {
+                Image(systemName: symbol(row.status)).foregroundStyle(colour(row.status)).bold()
+            }.accessibilityElement(children: .combine).accessibilityLabel("\(row.title), \(words(row.status)). \(row.detail)")
+        }.alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
     private func symbol(_ s: PastSync.Row.Status) -> String { switch s { case .done: "checkmark"; case .failed: "exclamationmark.triangle.fill"; case .notReached: "minus" } }
     private func colour(_ s: PastSync.Row.Status) -> Color { switch s { case .done: .green; case .failed: .yellow; case .notReached: .secondary } }
@@ -188,9 +204,9 @@ struct PastSyncsView: View {
             let shown = picked ?? model.pastSyncs.first?.id
             VSplitView {
                 Table(model.pastSyncs, selection: Binding(get: { shown }, set: { picked = $0 })) {
-                    TableColumn("Date") { Text($0.report.started.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Wording.locale))) }.width(min: 130, ideal: 170)
+                    TableColumn("Date") { Text($0.report.started.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Wording.locale))) }.width(min: 165, ideal: 185)
                     TableColumn("iPod") { Text($0.podName) }.width(min: 80, ideal: 130)
-                    TableColumn("Duration") { Text(Wording.duration($0.duration)) }.width(min: 80, ideal: 100)
+                    TableColumn("Duration") { Text(Wording.duration($0.duration)) }.width(min: 76, ideal: 90)
                     TableColumn("Added") { Text($0.report.added, format: .number).monospacedDigit() }.width(56).alignment(.trailing)
                     TableColumn("Removed") { Text($0.report.removed, format: .number).monospacedDigit() }.width(60).alignment(.trailing)
                     TableColumn("Updated") { Text($0.report.updated, format: .number).monospacedDigit() }.width(56).alignment(.trailing)

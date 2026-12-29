@@ -58,6 +58,11 @@ public struct Pod: Sendable, Hashable, Identifiable {
         }
     }
 
+    /// Whether it's the black or the silver one. Nil if the order number isn't known.
+    public var isBlack: Bool? {
+        switch modelNumber { case "C297", "B565", "B147", "B150": true; case "C293", "B562", "B029", "B145": false; default: nil }
+    }
+
     /// Looks at one volume or folder. Nil if there's no `iPod_Control` in it. Changes nothing.
     public init?(at volume: URL) {
         let volume = volume.standardizedFileURL

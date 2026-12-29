@@ -70,18 +70,20 @@ import Testing
 
 @Suite struct RowTests {
     let c = Catalog(library([song("A/One/1.flac", "Alpha", album: "One", artist: "Äther"), song("A/One/2.flac", "Beta", album: "One", artist: "Äther"), song("Bell/Two/1.mp3", "Gamma", album: "Two", artist: "Bell", codec: .mp3), song("Bell/Singles/Delta.opus", "Delta", artist: "Bell", codec: .opus)]))
-    func rows(_ f: LibraryFilter = .artists, ticked: Set<String> = [], adding: Set<String> = [], removing: Set<String> = [], search: String = "", only: Bool = false) -> [SelectionRow] {
-        RowBuilder(catalog: c, ticked: ticked, adding: adding, removing: removing, aacBitRate: 256, search: search, onlyTicked: only).rows(f)
+    func rows(_ f: LibraryFilter = .artists, ticked: Set<String> = [], adding: Set<String> = [], removing: Set<String> = [], updating: Set<String> = [], search: String = "", only: Bool = false, changes: Bool = false) -> [SelectionRow] {
+        RowBuilder(catalog: c, ticked: ticked, touched: TouchedTracks(adding: adding, removing: removing, updating: updating), search: search, onlyTicked: only, onlyChanges: changes).rows(f)
     }
     @Test func boxesFollowTheTracks() {
         #expect(rows(ticked: ["A/One/1.flac", "A/One/2.flac"])[0].tick == .on)
         let half = rows(ticked: ["A/One/1.flac"])[0]
         #expect(half.tick == .mixed && half.children[0].tick == .mixed)
-        #expect(rows()[0].tick == .off && rows()[0].size == 0 && rows()[0].children[0].onPod == "stays home")
+        #expect(rows()[0].tick == .off && rows()[0].size == 0 && rows()[0].children[0].onPod == "Stays home")
     }
     @Test func marksGoUpToTheArtist() {
         let r = rows(ticked: ["A/One/1.flac"], adding: ["A/One/1.flac"], removing: ["A/One/2.flac"])
-        #expect(r[0].change == .both && r[1].change == nil)
+        #expect(r[0].changes == [.add, .remove] && r[1].changes.isEmpty)
+        #expect(rows(updating: ["Bell/Two/1.mp3"])[1].changes == [.update])
+        #expect(r[0].changeWords == "Tracks will be added. Tracks will be removed.")
     }
     @Test func searchIgnoresCaseAndAccentsAndLooksAtSingles() {
         #expect(rows(search: "ather").map(\.name) == ["Äther"])
@@ -89,6 +91,28 @@ import Testing
         #expect(rows(search: "delta").map(\.name) == ["Bell"])
         #expect(rows(search: "nothing").isEmpty)
         #expect(rows(.singles, search: "delta").count == 1)
+    }
+    @Test func onlyChangesKeepsWhatTheSyncTouches() {
+        let r = rows(ticked: ["A/One/1.flac"], adding: ["A/One/1.flac"], updating: ["Bell/Singles/Delta.opus"], changes: true)
+        #expect(r.map(\.name) == ["Äther", "Bell"])
+        // Of the singles only the one that changes, and the album without changes is gone.
+        #expect(r[1].children.map(\.kind) == [.singles] && r[1].children[0].children.map(\.name) == ["Delta"])
+        #expect(rows(.albums, adding: ["A/One/1.flac"], changes: true).map(\.name) == ["One (2000)"])
+        #expect(rows(changes: true).isEmpty)
+    }
+    @Test func artistsSayWhatTheirMusicIsAndBecomes() {
+        let all = rows(ticked: ["A/One/1.flac", "A/One/2.flac", "Bell/Two/1.mp3", "Bell/Singles/Delta.opus"])
+        #expect(all[0].atHome == "FLAC" && all[0].onPod == "Apple Lossless" && all[0].atHomeHelp.isEmpty)
+        #expect(all[0].children[0].atHome == "FLAC, 16 bit")
+        #expect(all[1].atHome == "Mixed" && all[1].atHomeHelp == "1 MP3, 1 Opus")
+        #expect(all[1].onPod == "Mixed" && all[1].onPodHelp == "1 AAC, 1 MP3")
+        // What stays home doesn't count for the iPod.
+        let one = rows(ticked: ["Bell/Two/1.mp3"])
+        #expect(one[1].onPod == "MP3" && one[0].onPod == "Stays home" && one[0].atHome == "FLAC")
+    }
+    @Test func aMixIsListedByNumber() {
+        #expect(Wording.mix(Array(repeating: "MP3", count: 13) + Array(repeating: "FLAC", count: 38)) == ("Mixed", "38 FLAC, 13 MP3"))
+        #expect(Wording.mix([]) == ("", ""))
     }
     @Test func onlyTickedHidesTheRest() { #expect(rows(ticked: ["Bell/Two/1.mp3"], only: true).map(\.name) == ["Bell"]) }
 }
@@ -188,17 +212,67 @@ import Testing
     }
     @Test func anUnknownPodIsLeftAloneUntilSomeoneDecides() async {
         let m = await ready(.unknownPod)
-        #expect(await wait { m.alert != nil })
+        #expect(await wait { m.podPage.kind == .stranger && m.firstContact?.keepingFits == true && m.library != nil })
+        #expect(m.screen == .pod && m.alert == nil)
         #expect(m.plan == nil && !m.syncButton.isEnabled && m.changeCount == 0)
+        let songs = m.podState!.otherTracks.count, contact = m.firstContact!
+        #expect(contact.contents.songs == songs && contact.contents.artistCount == 8 && contact.contents.artists.count == 3)
+        #expect(contact.keeping.contains("All 1") && contact.erasing.contains("deleted for good"))
         m.decide(use: false)
-        #expect(m.plan == nil && !m.syncButton.isEnabled && m.note("alone") != nil)
+        #expect(m.plan == nil && !m.syncButton.isEnabled && m.podPage.kind == .leftAlone)
+        m.show(.selection)
+        #expect(m.note("alone") != nil)
+        m.perform(.usePod)
+        #expect(m.podPage.kind == .stranger && m.screen == .pod)
         m.decide(use: true)
-        #expect(m.plan!.removals.isEmpty && m.syncButton.isEnabled)
-        let songs = m.podState!.otherTracks.count
+        #expect(m.plan!.removals.isEmpty && m.syncButton.isEnabled && m.podPage.kind == .pending)
         m.askToErase()
-        #expect(m.alert == .erase(name: m.podName, songs: songs))
+        #expect(m.alert == .erase(name: m.podName, songs: songs) && m.plan!.removals.isEmpty)
         m.decide(use: true, erase: true)
-        #expect(m.plan!.removals.count == songs && m.screen == .changes)
+        #expect(m.plan!.removals.count == songs && m.screen == .changes && m.syncButton.title.contains("removed"))
+    }
+    @Test func thePageFollowsThePod() async {
+        for (scene, kind) in [(DemoScene.neverPod, PodPage.Kind.waiting), (.noPod, .waiting), (.noDisk, .withoutDisk), (.needsSetup, .needsSetup), (.unreadable, .unreadable), (.changes, .pending), (.newPod, .pending), (.tooMuch, .tooMuch), (.upToDate, .upToDate), (.libraryMissing, .withoutLibrary), (.done, .done)] {
+            let m = await ready(scene)
+            #expect(await wait { m.podPage.kind == kind }, "\(scene) shows \(m.podPage.kind)")
+            #expect(!m.podPage.headline.isEmpty && !m.podPage.text.isEmpty)
+        }
+    }
+    @Test func pluggingInMovesOnByItselfAndEjectingSaysSo() async throws {
+        let m = DemoBackend.model(.arriving, pace: .zero)
+        m.start()
+        try #require(await wait { m.library != nil })
+        #expect(m.podPage.kind == .waiting)
+        await m.demoBackend!.arrive()
+        #expect(await wait { m.podPage.kind == .pending })
+        m.eject()
+        #expect(await wait { m.podPage.kind == .safeToUnplug })
+    }
+    @Test func theButtonSaysWhatIsRemoved() async throws {
+        let m = await ready(.changes)
+        try #require(await wait { m.plan != nil })
+        func count(_ s: ChangeSection) -> Int { m.changeRows.filter { $0.section == s }.reduce(0) { $0 + $1.changes.count } }
+        #expect(m.syncButton.title == "Sync: \(count(.add)) new, \(count(.remove)) removed")
+        #expect(m.syncButton.detail == "adds \(Wording.size(m.plan!.space.adding)), removes \(Wording.size(m.plan!.space.removing))")
+        for words in ["Adds \(count(.add)) tracks", "Removes \(count(.remove)) tracks", "Updates tags or covers of \(count(.update)) tracks"] { #expect(m.syncButton.spoken.contains(words)) }
+        // Updates are only named when nothing else happens.
+        #expect(AppModel.button(new: 60, gone: 0, updated: 12, adding: 5).title == "Sync: 60 new")
+        #expect(AppModel.button(new: 0, gone: 12, updated: 3, removing: 5).title == "Sync: 12 removed")
+        let updates = AppModel.button(new: 0, gone: 0, updated: 12)
+        #expect(updates.title == "Sync: 12 updated" && updates.detail == "tags and covers only" && updates.spoken == "Sync. Updates tags or covers of 12 tracks.")
+    }
+    @Test func progressIsWeighedBySizeAndEndsAtOne() async throws {
+        let m = await ready(.changes)
+        try #require(await wait { m.plan != nil })
+        let p = m.plan!
+        var run = RunningSync(p), last = 0.0
+        for c in p.removals + p.updates + p.additions { run.apply(.started(c.id)); run.apply(.finished(c.id)); #expect(run.fraction > last); last = run.fraction }
+        #expect(abs(last - 1) < 0.0001)
+    }
+    @Test func damageIsWordedWithAndWithoutAPosition() {
+        #expect(Wording.failure(.sourceDamaged(at: 134), file: "a.flac") == "a.flac is damaged at 2:14.")
+        #expect(Wording.failure(.sourceDamaged(at: nil), file: "a.flac") == "a.flac is damaged. jacket can't tell where.")
+        #expect(Wording.failure(.sourceDamaged(at: 0), file: "a.flac") == Wording.failure(.sourceDamaged(at: nil), file: "a.flac"))
     }
     @Test func musicMustBeToldToKeepOutOrOverruled() async {
         let m = await ready(.music)
@@ -216,6 +290,8 @@ import Testing
     @Test func theOtherStatesSayWhatToDo() async {
         for (scene, id) in [(DemoScene.noDisk, "disk"), (.unreadable, "unreadable"), (.interrupted, "interrupted"), (.otherLibrary, "other"), (.newPod, "first")] {
             let m = await ready(scene)
+            _ = await wait { m.device != .none }
+            m.show(.changes)
             #expect(await wait { m.note(id) != nil }, "\(scene)")
         }
         #expect(await ready(.firstRun).libraryState == .unset)

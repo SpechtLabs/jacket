@@ -18,16 +18,20 @@ struct MenuCommands: Commands {
             Button("Untick All") { model.setAll(false, undo: undo) }.disabled(!model.canChangeTicks || model.library == nil)
         }
         CommandGroup(before: .sidebar) {
-            Button("Selection") { model.show(.selection) }.keyboardShortcut("1")
-            Button("Changes") { model.show(.changes) }.keyboardShortcut("2")
-            Button("Past Syncs") { model.show(.pastSyncs) }.keyboardShortcut("3")
+            Button("iPod") { model.show(.pod) }.keyboardShortcut("1")
+            Button("Selection") { model.show(.selection) }.keyboardShortcut("2")
+            Button("Changes") { model.show(.changes) }.keyboardShortcut("3")
+            Button("Past Syncs") { model.show(.pastSyncs) }.keyboardShortcut("4")
+            Button("Albums") { model.show(.albums) }.keyboardShortcut("5")
             Divider()
-            Button(window.showsInspector ? "Hide Inspector" : "Show Inspector") { window.showsInspector.toggle() }.keyboardShortcut("i", modifiers: [.command, .option])
+            Button(window.showsInspector ? "Hide Inspector" : "Show Inspector") { window.showsInspector.toggle() }.keyboardShortcut("i", modifiers: [.command, .option]).disabled(!model.isLibraryScreen)
+            Toggle("Albums as Covers", isOn: $model.showsAlbumsAsGrid)
+            Toggle("Show Only Changes", isOn: $model.showsOnlyChanges).keyboardShortcut("c", modifiers: [.command, .option])
             Toggle("Show Only Ticked", isOn: $model.showsOnlyTicked).keyboardShortcut("t", modifiers: [.command, .option])
             Divider()
         }
         CommandMenu("iPod") {
-            Button("Sync Now") { model.sync() }.keyboardShortcut("s", modifiers: [.command, .option]).disabled(!model.syncButton.isEnabled || model.syncButton.role != .sync)
+            Button(model.syncButton.role == .sync && model.syncButton.isEnabled ? model.syncButton.title : "Sync") { model.sync() }.keyboardShortcut("s", modifiers: [.command, .option]).disabled(!model.syncButton.isEnabled || model.syncButton.role != .sync)
             Button("Stop After This Track") { model.stop() }.keyboardShortcut(".").disabled(!model.isSyncing || model.running?.isStopping == true)
             Divider()
             Button("Eject") { model.eject() }.keyboardShortcut("e").disabled(!model.canEject)

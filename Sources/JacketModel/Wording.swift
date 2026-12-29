@@ -38,11 +38,34 @@ public enum Wording {
     static func kilohertz(_ rate: Int) -> String { (Double(rate) / 1000).formatted(.number.precision(.fractionLength(0...1)).locale(locale)) + " kHz" }
     public static let reducedHelp = "The iPod classic can't play files above 16 bit or 48 kHz, so jacket makes a copy that fits. The original isn't touched."
 
-    /// One value if all are the same, otherwise the most common with "and others".
-    static func summary(_ values: [String]) -> String {
+    /// The format on the iPod without bit rates.
+    static func onPodBriefly(_ t: ConversionTarget, _ f: LibraryFormat) -> String {
+        switch t { case .copy: codec(f.codec); case .lossless, .reduced: "Apple Lossless"; case .aac: "AAC" }
+    }
+
+    /// One value if all are the same, otherwise "Mixed" with "38 FLAC, 13 MP3" to explain it.
+    static func mix(_ values: [String], detailed: [String]? = nil) -> (text: String, help: String) {
+        if let detailed, let first = detailed.first, detailed.allSatisfy({ $0 == first }) { return (first, "") }
         let counts = Dictionary(values.map { ($0, 1) }, uniquingKeysWith: +)
-        guard let top = counts.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }) else { return "" }
-        return counts.count == 1 ? top.key : top.key + " and others"
+        if counts.count < 2 { return (values.first ?? "", "") }
+        return ("Mixed", counts.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.map { "\($0.value.formatted(.number.locale(locale))) \($0.key)" }.joined(separator: ", "))
+    }
+
+    public static let withoutDisk = "Open the iPod in Finder and tick \u{201C}Enable disk use\u{201D}, then plug it in again. If macOS asked whether jacket may use removable volumes, allow it in System Settings, Privacy & Security, Files and Folders."
+
+    /// "The next sync adds 60 tracks, 11 of them in place of older copies, removes 12 and updates tags or covers of 12."
+    /// The sizes are on the button.
+    static func plan(_ p: SyncPlan) -> String {
+        let n = { (x: Int) in x.formatted(.number.locale(locale)) }, replaced = p.additions.filter { if case .add(_, _, _?) = $0.kind { true } else { false } }.count
+        var parts: [String] = []
+        if !p.additions.isEmpty {
+            let old = replaced == 0 ? "" : replaced == p.additions.count ? " in place of \(replaced == 1 ? "an older copy" : "older copies")" : ", \(n(replaced)) of them in place of \(replaced == 1 ? "an older copy" : "older copies"),"
+            parts.append("adds \(count(p.additions.count, "track"))" + old)
+        }
+        if !p.removals.isEmpty { parts.append("removes " + (parts.isEmpty ? count(p.removals.count, "track") : n(p.removals.count))) }
+        if !p.updates.isEmpty { parts.append("updates tags or covers of " + (parts.isEmpty ? count(p.updates.count, "track") : n(p.updates.count))) }
+        let list = (parts.count > 1 ? parts.dropLast().joined(separator: ", ") + " and " + parts.last! : parts.first ?? "changes nothing").replacingOccurrences(of: ",,", with: ",")
+        return "The next sync \(list). After that, \(size(max(0, p.space.freeAfter))) are free."
     }
 
     // MARK: Changes
@@ -85,7 +108,9 @@ public enum Wording {
     public static func failure(_ f: ChangeFailure, file: String) -> String {
         switch f {
         case .sourceUnreadable: "\(file) couldn't be read from the library."
-        case .sourceDamaged(let at): "\(file) has a fault\(at.map { " at \(clock($0))" } ?? "")."
+        case .sourceDamaged(let at?) where at >= 1: "\(file) is damaged at \(clock(at))."
+        // Some decoders notice the damage but can't say where it is.
+        case .sourceDamaged: "\(file) is damaged. jacket can't tell where."
         case .sourceChanged: "\(file) changed in the library in the meantime."
         case .notSupported(let why): "\(file) can't be converted (\(why))."
         }

@@ -8,12 +8,24 @@ import UserNotifications
     let window = WindowState()
     private var model: AppModel { Launch.shared.model }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        // Started from a terminal there is no bundle to say that this is an app with a Dock icon.
-        NSApp.setActivationPolicy(.regular)
+    private var isQuiet: Bool { Launch.shared.isCheck || Launch.shared.capture != nil }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.appearance = Launch.shared.appearance
         NSWindow.allowsAutomaticWindowTabbing = false
-        NSApp.activate()
+        if isQuiet {
+            Quiet.begin()
+            #if DEBUG
+            if Launch.shared.capture != nil, !CommandLine.arguments.contains("--inactive") { Capture.pretendToBeActive() }
+            #endif
+        } else {
+            // Started from a terminal there is no bundle to say that this is an app with a Dock icon.
+            NSApp.setActivationPolicy(.regular)
+        }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if !isQuiet { NSApp.activate() }
         model.onSyncEnd = { [weak self] in self?.syncEnded($0) }
         model.onReadyToQuit = { NSApp.terminate(nil) }
         if model.isDemo { atexit { Launch.removeDemoFolder() } }

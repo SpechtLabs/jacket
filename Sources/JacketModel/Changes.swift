@@ -18,6 +18,10 @@ public struct ChangeRow: Sendable, Identifiable, Hashable {
     public var bytes: Int
     public var changes: [PlannedChange]
     public var title: String { [artist, album].filter { !$0.isEmpty }.joined(separator: ", ") }
+    /// The album at home, for its cover. It may be gone.
+    public var albumID: String { changes.first?.group ?? "" }
+    /// Size of the older copies that this line replaces.
+    var replacedBytes: Int { changes.reduce(0) { if case .add(_, _, let old?) = $1.kind { $0 + old.size } else { $0 } } }
 
     static func rows(_ plan: SyncPlan) -> [ChangeRow] {
         func rows(_ section: ChangeSection, _ list: [PlannedChange]) -> [ChangeRow] {
@@ -41,7 +45,8 @@ public struct ChangeRow: Sendable, Identifiable, Hashable {
         let singles = rows.filter { $0.changes.first.map { ($0.group as NSString).lastPathComponent == "Singles" } ?? false }
         let albums = rows.count - singles.count, loose = singles.reduce(0) { $0 + $1.changes.count }, tracks = rows.reduce(0) { $0 + $1.changes.count }
         let what = [albums > 0 ? Wording.count(albums, "album") : nil, loose > 0 ? Wording.count(loose, "single") : nil].compactMap { $0 }.joined(separator: " and ")
-        return ("\(section.spoken) \(what)", section == .update ? "\(Wording.count(tracks, "track")), tags and covers only, no audio is copied" : "\(Wording.count(tracks, "track")), \(Wording.size(rows.reduce(0) { $0 + $1.bytes }))")
+        let replaced = rows.reduce(0) { $0 + $1.replacedBytes }
+        return ("\(section.spoken) \(what)", section == .update ? "\(Wording.count(tracks, "track")), tags and covers only, no audio is copied" : "\(Wording.count(tracks, "track")), \(Wording.size(rows.reduce(0) { $0 + $1.bytes }))" + (replaced > 0 ? ", replacing \(Wording.size(replaced)) of older copies" : ""))
     }
 }
 
@@ -54,15 +59,25 @@ public struct RunningSync: Sendable {
     public internal(set) var isStopping = false
     public private(set) var finished: Set<String> = [], failures: [String: ChangeFailure] = [:], current: String?
     private var bytes: [String: Int], addingSince: Date?, bytesDone = 0, additionsDone = 0
-    private let bytesToAdd: Int
+    private let bytesToAdd: Int, weights: [String: Double], weight: Double
+    private var weightDone = 0.0
 
     init(_ plan: SyncPlan, now: Date = .now) {
         started = now; total = plan.count
         bytes = Dictionary(plan.additions.map { ($0.id, $0.bytes) }, uniquingKeysWith: { a, _ in a })
         bytesToAdd = plan.additions.reduce(0) { $0 + $1.bytes }
+        // Removing and updating take about as long as copying a megabyte.
+        let sizes = bytes
+        weights = Dictionary((plan.additions + plan.removals + plan.updates).map { ($0.id, 1_000_000 + (sizes[$0.id].map(Double.init) ?? 0)) }, uniquingKeysWith: { a, _ in a })
+        weight = max(1, weights.values.reduce(0, +))
     }
 
     public var done: Int { finished.count + failures.count }
+    /// Share of the work that's done, by size, for the progress bar.
+    public var fraction: Double { min(1, weightDone / weight) }
+    public var headline: String {
+        switch phase { case .backingUp: "Backing up first"; case .cleaningUp: "Getting ready"; case .removing: "Making room"; case .updating: "Updating tags and covers"; case .adding: "Copying music"; case .finishing: "Finishing" }
+    }
 
     mutating func apply(_ event: SyncEvent, now: Date = .now) {
         switch event {
@@ -73,7 +88,7 @@ public struct RunningSync: Sendable {
         case .committed: break
         }
     }
-    private mutating func count(_ id: String) { if let b = bytes[id] { bytesDone += b; additionsDone += 1 }; if current == id { current = nil } }
+    private mutating func count(_ id: String) { weightDone += weights[id] ?? 0; if let b = bytes[id] { bytesDone += b; additionsDone += 1 }; if current == id { current = nil } }
 
     /// Seconds left, once there's enough to go by.
     public func remaining(now: Date = .now) -> Double? {
@@ -105,6 +120,9 @@ public struct PastSync: Sendable, Codable, Identifiable, Hashable {
         public struct Track: Sendable, Codable, Hashable { public var title: String, status: Status, note: String }
         public enum Status: String, Sendable, Codable { case done, failed, notReached }
         public var id: String, section: ChangeSection, title: String, detail: String, bytes: Int, tracks: [Track]
+        public var artist: String?, album: String?
+        /// The album at home, for its cover.
+        public var albumID: String { id.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).last.map(String.init) ?? "" }
         public var status: Status { tracks.contains { $0.status == .failed } ? .failed : tracks.allSatisfy { $0.status == .done } ? .done : .notReached }
     }
     public var id: UUID, podID: String, podName: String
@@ -117,7 +135,7 @@ public struct PastSync: Sendable, Codable, Identifiable, Hashable {
             Row(id: r.id, section: r.section, title: r.title, detail: [r.why, r.how].filter { !$0.isEmpty }.joined(separator: " "), bytes: r.bytes, tracks: r.changes.map { c in
                 if let f = run.failures[c.id] { return .init(title: c.title, status: .failed, note: Wording.failure(f, file: Self.file(c))) }
                 return .init(title: c.title, status: run.finished.contains(c.id) ? .done : .notReached, note: "")
-            })
+            }, artist: r.artist, album: r.album)
         }
     }
 
@@ -148,6 +166,14 @@ public struct PastSync: Sendable, Codable, Identifiable, Hashable {
             case .update: return (s, "Updated tags and covers on \(what)", "", "")
             }
         }
+    }
+
+    /// "Added 59 tracks, removed 12, updated 12."
+    var short: String {
+        let r = report, parts = [(r.added, "added"), (r.removed, "removed"), (r.updated, "updated")].filter { $0.0 > 0 }
+        guard let first = parts.first else { return "Nothing had to change." }
+        let text = ["\(first.1.capitalized) \(Wording.count(first.0, "track"))"] + parts.dropFirst().map { "\($0.1) \($0.0.formatted(.number.locale(Wording.locale)))" }
+        return text.joined(separator: ", ") + "." + (r.failures.isEmpty ? "" : " \(Wording.count(r.failures.count, "track")) didn't make it.")
     }
 
     public var notification: String {
