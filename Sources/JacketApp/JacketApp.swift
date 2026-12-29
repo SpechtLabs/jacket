@@ -18,6 +18,7 @@ struct JacketApp: App {
                 #endif
                 .task {
                     model.start()
+                    if !Launch.shared.isCheck, Launch.shared.capture == nil { await delegate.bringWindowOnScreen() }
                     if let scene = Launch.shared.scene { await DemoBackend.play(scene, on: model) }
                     if Launch.shared.isCheck { await Quiet.check(model, delegate.window) }
                     #if DEBUG

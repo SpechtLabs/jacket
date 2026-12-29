@@ -53,9 +53,7 @@ struct MenuCommands: Commands {
         guard !model.perform(action) else { return }
         switch action {
         case .chooseLibrary: window.isChoosingLibrary = true
-        case .showPodInFinder: showPod(model)
-        case .openMusic:
-            if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Music") { NSWorkspace.shared.openApplication(at: app, configuration: .init()) }
+        case .showPodInFinder, .openFinder: showPod(model)
         default: break
         }
     }

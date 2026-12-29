@@ -97,6 +97,8 @@ public struct SyncPlan: Sendable {
     public var changes: [PlannedChange] { removals + updates + additions }
     public var count: Int { removals.count + updates.count + additions.count }
     public var isEmpty: Bool { count == 0 }
+    /// Music from elsewhere that goes because the person chose to start fresh.
+    public var erased: [PlannedChange] { removals.filter { $0.reason == .startingFresh } }
 
     /// Room kept free for the databases and the iPod's own files.
     static let reserve: Int64 = 40_000_000

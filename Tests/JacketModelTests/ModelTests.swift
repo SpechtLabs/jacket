@@ -176,11 +176,11 @@ import Testing
         return m
     }
 
-    @Test(arguments: [DemoScene.selection, .changes, .tooMuch, .noPod, .music, .newPod, .otherLibrary, .interrupted]) func hasAPlan(_ scene: DemoScene) async {
+    @Test(arguments: [DemoScene.selection, .changes, .tooMuch, .noPod, .finderCheck, .newPod, .otherLibrary, .interrupted]) func hasAPlan(_ scene: DemoScene) async {
         let m = await ready(scene)
         #expect(await wait { m.plan?.isEmpty == false })
         #expect(m.changeRows.reduce(0) { $0 + $1.changes.count } == m.changeCount)
-        #expect(m.syncButton.isEnabled == ![.tooMuch, .noPod, .music].contains(scene))
+        #expect(m.syncButton.isEnabled == ![.tooMuch, .noPod, .finderCheck].contains(scene))
     }
     @Test func aSyncEndsWithNothingButTheFailedTrackLeft() async throws {
         let m = await ready(.done)
@@ -229,10 +229,10 @@ import Testing
         m.askToErase()
         #expect(m.alert == .erase(name: m.podName, songs: songs) && m.plan!.removals.isEmpty)
         m.decide(use: true, erase: true)
-        #expect(m.plan!.removals.count == songs && m.screen == .changes && m.syncButton.title.contains("removed"))
+        #expect(m.plan!.removals.count == songs && m.screen == .changes && m.syncButton.title.contains("erased"))
     }
     @Test func thePageFollowsThePod() async {
-        for (scene, kind) in [(DemoScene.neverPod, PodPage.Kind.waiting), (.noPod, .waiting), (.noDisk, .withoutDisk), (.needsSetup, .needsSetup), (.unreadable, .unreadable), (.changes, .pending), (.newPod, .pending), (.tooMuch, .tooMuch), (.upToDate, .upToDate), (.libraryMissing, .withoutLibrary), (.done, .done)] {
+        for (scene, kind) in [(DemoScene.neverPod, PodPage.Kind.waiting), (.noPod, .waiting), (.noDisk, .withoutDisk), (.needsSetup, .needsSetup), (.blank, .blank), (.finderCheck, .finderCheck), (.erasing, .erasing), (.unreadable, .unreadable), (.changes, .pending), (.newPod, .pending), (.tooMuch, .tooMuch), (.upToDate, .upToDate), (.libraryMissing, .withoutLibrary), (.done, .done)] {
             let m = await ready(scene)
             #expect(await wait { m.podPage.kind == kind }, "\(scene) shows \(m.podPage.kind)")
             #expect(!m.podPage.headline.isEmpty && !m.podPage.text.isEmpty)
@@ -269,18 +269,97 @@ import Testing
         for c in p.removals + p.updates + p.additions { run.apply(.started(c.id)); run.apply(.finished(c.id)); #expect(run.fraction > last); last = run.fraction }
         #expect(abs(last - 1) < 0.0001)
     }
+    @Test func aWindowMostlyOffTheDisplayIsNoticed() {
+        let screen = CGRect(x: 0, y: 0, width: 1800, height: 1130)
+        #expect(Placement.isReachable(CGRect(x: 300, y: 200, width: 1120, height: 720), on: [screen]))
+        #expect(!Placement.isReachable(CGRect(x: -1006, y: 200, width: 1120, height: 720), on: [screen]))
+        #expect(Placement.isReachable(CGRect(x: -1500, y: 200, width: 1120, height: 720), on: [screen, CGRect(x: -1800, y: 0, width: 1800, height: 1130)]))
+        #expect(!Placement.isReachable(CGRect(x: 0, y: 0, width: 900, height: 600), on: []))
+    }
     @Test func damageIsWordedWithAndWithoutAPosition() {
         #expect(Wording.failure(.sourceDamaged(at: 134), file: "a.flac") == "a.flac is damaged at 2:14.")
         #expect(Wording.failure(.sourceDamaged(at: nil), file: "a.flac") == "a.flac is damaged. jacket can't tell where.")
         #expect(Wording.failure(.sourceDamaged(at: 0), file: "a.flac") == Wording.failure(.sourceDamaged(at: nil), file: "a.flac"))
     }
-    @Test func musicMustBeToldToKeepOutOrOverruled() async {
-        let m = await ready(.music)
-        #expect(await wait { m.note("music") != nil })
+    @Test func theFinderQuestionComesOncePerPod() async throws {
+        let home = URL.temporaryDirectory.appending(path: "jacket-test-\(UUID().uuidString)"), preferences = Preferences(inMemory: ())
+        defer { try? FileManager.default.removeItem(at: home) }
+        preferences.libraryPath = DemoBackend.root.path
+        func model() async -> AppModel {
+            let m = AppModel(backend: DemoBackend(.finderCheck, pace: .zero), preferences: preferences, home: home)
+            m.start()
+            _ = await wait { m.plan != nil }
+            return m
+        }
+        let m = await model()
+        #expect(m.needsFinderCheck && m.podPage.kind == .finderCheck && !m.syncButton.isEnabled)
+        #expect(m.podPage.text.contains("Automatically sync when this iPod is connected") && m.podPage.text.contains("General"))
         m.sync()
         #expect(!m.isSyncing)
-        m.perform(.allowMusic)
-        #expect(m.syncButton.isEnabled && m.note("music") == nil)
+        m.show(.changes)
+        // Not a dead end for an iPod that never saw the Finder, and it can be answered from every page.
+        #expect(m.note("finder")?.text.contains("never set up in the Finder doesn't sync by itself") == true && m.note("finder")?.actions == [.openFinder, .finderIsOff])
+        m.perform(.finderIsOff)
+        #expect(m.syncButton.isEnabled && m.note("finder") == nil && m.podPage.kind == .pending)
+        // Next time it isn't asked for this iPod, but it is for another one.
+        let again = await model()
+        #expect(!again.needsFinderCheck && again.syncButton.isEnabled)
+        var other = again.connectedPod!
+        other.id = "000A270011223344"
+        again.received(.pod(other))
+        #expect(again.needsFinderCheck && !again.syncButton.isEnabled)
+    }
+    @Test func anEmptyDiskIsSetUpNotSentToDiskUse() async throws {
+        let m = await ready(.blank)
+        try #require(await wait { m.podPage.kind == .blank })
+        #expect(!m.podPage.text.contains("Enable disk use") && m.podPage.text.contains("you don't need that"))
+        m.show(.selection)
+        #expect(m.note("disk") == nil && m.note("setup")?.actions == [.setUpPod] && !m.syncButton.isEnabled)
+        m.setUpPod()
+        try #require(await wait { m.connectedPod?.problem == nil && m.plan != nil })
+        #expect(m.syncButton.isEnabled)
+        // Nothing has confirmed the signature yet, so one album first is the advice, not a must.
+        #expect(m.note("small")?.text.contains("set up from scratch") == true)
+        m.perform(.dismiss("small"))
+        #expect(m.note("small") == nil && m.syncButton.isEnabled)
+    }
+    @Test func theAdviceToStartSmallEndsWithTheFirstSync() async throws {
+        let m = await ready(.newPod)
+        try #require(await wait { m.note("small") != nil })
+        #expect(m.screen == .pod)
+        m.sync()
+        try #require(await wait { m.latest != nil })
+        #expect(m.note("small") == nil)
+        let known = await ready(.changes)
+        #expect(await wait { known.plan != nil } && known.note("small") == nil)
+    }
+    @Test func erasingCanBeTakenBackUntilSync() async throws {
+        let m = await ready(.unknownPod)
+        try #require(await wait { m.firstContact?.keepingFits == true && m.library != nil })
+        let songs = m.podState!.otherTracks.count, n = songs.formatted(.number.locale(Wording.locale))
+        m.decide(use: true, erase: true)
+        #expect(m.isErasing && m.plan!.erased.count == songs)
+        #expect(m.syncButton.title.hasSuffix("\(n) erased") && !m.syncButton.title.contains("removed"))
+        #expect(m.syncButton.detail.hasPrefix("erases \(n) songs for good") && m.syncButton.spoken.contains("Deletes the \(n) songs"))
+        #expect(m.note("erase")?.actions == [.dontErase])
+        m.show(.pod)
+        #expect(m.podPage.kind == .erasing && m.podPage.text.contains("deletes the \(n) songs"))
+        m.dontErase()
+        #expect(!m.isErasing && m.plan == nil && m.podPage.kind == .stranger && !m.syncButton.isEnabled)
+        m.decide(use: true)
+        #expect(m.plan!.removals.isEmpty)
+        // Unplugging forgets the decision to erase, and jacket asks again.
+        m.perform(.usePod)
+        m.decide(use: true, erase: true)
+        let pod = m.connectedPod!
+        m.received(.none); m.received(.pod(pod))
+        #expect(!m.isErasing && m.podPage.kind == .stranger && m.plan == nil)
+        m.decide(use: true, erase: true)
+        m.sync()
+        try #require(await wait { m.latest != nil })
+        #expect(!m.isErasing && m.podState!.otherTracks.isEmpty && m.note("erase") == nil)
+        m.dontErase()
+        #expect(m.connectedPod != nil && m.podState!.otherTracks.isEmpty)
     }
     @Test func aMissingLibraryNeverLooksLikeAnEmptyOne() async {
         let m = await ready(.libraryMissing)
@@ -288,7 +367,7 @@ import Testing
         #expect(m.plan == nil && m.changeCount == 0 && !m.syncButton.isEnabled)
     }
     @Test func theOtherStatesSayWhatToDo() async {
-        for (scene, id) in [(DemoScene.noDisk, "disk"), (.unreadable, "unreadable"), (.interrupted, "interrupted"), (.otherLibrary, "other"), (.newPod, "first")] {
+        for (scene, id) in [(DemoScene.noDisk, "disk"), (.unreadable, "unreadable"), (.interrupted, "interrupted"), (.otherLibrary, "other"), (.newPod, "small"), (.erasing, "erase"), (.blank, "setup")] {
             let m = await ready(scene)
             _ = await wait { m.device != .none }
             m.show(.changes)

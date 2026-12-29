@@ -64,7 +64,8 @@ public enum LibraryState: Sendable, Equatable {
 
     private var ticked: Set<String> = []
     private var startFresh = false
-    private var allowsMusic: Set<String> = []
+    /// Counts changes to the answers kept in the preferences, which aren't observed.
+    private var answers = 0
     private var ejectedID: String?
     private var ejectProblem: (title: String, text: String)?
     private var syncProblem: String?
@@ -293,11 +294,21 @@ public enum LibraryState: Sendable, Equatable {
     public var connectedPod: ConnectedPod? { if case .pod(let p) = device { p } else { nil } }
     public var podName: String { connectedPod?.name ?? podState?.name ?? "No iPod" }
     private var podID: String? { connectedPod?.id ?? podState?.guid?.description }
+    /// The next sync deletes the music from elsewhere. Can be taken back until it has.
+    public var isErasing: Bool { startFresh && connectedPod != nil }
+    /// Whether the person still has to say that the Finder doesn't sync this iPod.
+    public var needsFinderCheck: Bool { _ = answers; return connectedPod.map { $0.finderMaySync && !preferences.finderChecked.contains($0.id) } ?? false }
+    /// jacket hasn't written music to this iPod yet, and the first sync would be a long one.
+    private var shouldStartSmall: Bool {
+        _ = answers
+        guard let pod = connectedPod, let s = pod.state, pod.problem == nil, s.jacketTracks.isEmpty, s.lastSync == nil, !preferences.smallStartDismissed.contains(pod.id), let plan else { return false }
+        return Set(plan.additions.map(\.group)).count > 1
+    }
     var isLeftAlone: Bool { podID.map { preferences.podDecisions[$0] == false } ?? false }
     /// Has music from elsewhere, none from jacket, and nobody has said what to do with it.
     var isUnknown: Bool {
         guard let pod = connectedPod, let s = pod.state else { return false }
-        return s.jacketTracks.isEmpty && s.lastSync == nil && !s.otherTracks.isEmpty && preferences.podDecisions[pod.id] == nil
+        return s.jacketTracks.isEmpty && s.lastSync == nil && !s.otherTracks.isEmpty && !startFresh && preferences.podDecisions[pod.id] == nil
     }
 
     func received(_ new: Device) {
@@ -335,19 +346,28 @@ public enum LibraryState: Sendable, Equatable {
 
     private func lookAgain() async { settle(await backend.currentDevice()) }
 
-    /// Looks at the iPod and at Music's settings again, for example when the app comes to the front.
+    /// Looks at an iPod with a problem again, for example when the app comes to the front.
     public func appBecameActive() {
-        guard !isSyncing, !isBusy, connectedPod?.musicMaySync == true || connectedPod?.problem != nil else { return }
+        guard !isSyncing, !isBusy, connectedPod?.problem != nil else { return }
         Task { await lookAgain() }
     }
 
     public func decide(use: Bool, erase: Bool = false) {
         guard let pod = connectedPod else { return }
-        preferences.podDecisions[pod.id] = use
-        startFresh = erase
+        // Erasing isn't remembered: after unplugging or quitting, jacket asks again instead of guessing.
+        preferences.podDecisions[pod.id] = erase ? nil : use
+        startFresh = use && erase
         alert = nil
         if erase { screen = .changes }
         refresh()
+    }
+    /// Takes back the decision to erase; the question is open again.
+    public func dontErase() {
+        guard !isSyncing, startFresh, let pod = connectedPod else { return }
+        startFresh = false
+        preferences.podDecisions[pod.id] = nil
+        refresh()
+        show(.pod)
     }
     public func askToErase() { if let p = connectedPod { alert = .erase(name: p.name, songs: p.state?.otherTracks.count ?? 0) } }
 
@@ -365,29 +385,33 @@ public enum LibraryState: Sendable, Equatable {
         guard let plan else { return off("Sync", "Your library isn't available") }
         if plan.isEmpty { return off("Up to date", "The iPod matches your selection") }
         if plan.space.isTooMuch { return off("Sync", "\(Wording.size(-plan.space.freeAfter)) too much. Untick something first.") }
-        if pod.musicMaySync, !allowsMusic.contains(pod.id) { return off("Sync", "Music may sync this iPod at the same time") }
+        if needsFinderCheck { return off("Sync", "First make sure that the Finder doesn't sync this iPod") }
         return Self.button(for: plan)
     }
 
     static func button(for plan: SyncPlan) -> SyncButton {
         button(new: plan.additions.count, gone: plan.removals.count, updated: plan.updates.count,
                replaced: plan.additions.filter { if case .add(_, _, _?) = $0.kind { true } else { false } }.count,
-               adding: plan.space.adding, removing: plan.space.removing, goneBytes: plan.removals.reduce(0) { $0 + $1.bytes })
+               erased: plan.erased.count, adding: plan.space.adding, removing: plan.space.removing, goneBytes: plan.removals.reduce(0) { $0 + $1.bytes } - plan.erased.reduce(0) { $0 + $1.bytes })
     }
 
-    /// `removing` counts the replaced copies too, `goneBytes` only the tracks that leave.
-    static func button(new: Int, gone: Int, updated: Int, replaced: Int = 0, adding: Int64 = 0, removing: Int64 = 0, goneBytes: Int = 0) -> SyncButton {
+    /// `gone` counts all removals, `erased` those of music from elsewhere. `removing` counts the replaced copies too, `goneBytes` only the other tracks that leave.
+    static func button(new: Int, gone: Int, updated: Int, replaced: Int = 0, erased: Int = 0, adding: Int64 = 0, removing: Int64 = 0, goneBytes: Int = 0) -> SyncButton {
         let n = { (x: Int) in x.formatted(.number.locale(Wording.locale)) }
         var short: [String] = []
         if new > 0 { short.append("\(n(new)) new") }
         // Removing belongs on the button that does it.
+        let gone = gone - erased
         if gone > 0 { short.append("\(n(gone)) removed") }
+        if erased > 0 { short.append("\(n(erased)) erased") }
         if short.isEmpty { short.append("\(n(updated)) updated") }
         var sizes: [String] = []
+        if erased > 0 { sizes.append("erases \(Wording.count(erased, "song")) for good") }
         if adding > 0 { sizes.append("adds \(Wording.size(adding))") }
-        if removing > 0 { sizes.append("removes \(Wording.size(removing))") }
+        if removing > 0, erased == 0 { sizes.append("removes \(Wording.size(removing))") }
         if sizes.isEmpty { sizes.append("tags and covers only") }
-        var spoken = [new > 0 ? "Adds \(Wording.count(new, "track")), \(Wording.size(adding))." : nil,
+        var spoken = [erased > 0 ? "Deletes the \(Wording.count(erased, "song")) from elsewhere for good." : nil,
+                      new > 0 ? "Adds \(Wording.count(new, "track")), \(Wording.size(adding))." : nil,
                       gone > 0 ? "Removes \(Wording.count(gone, "track")), \(Wording.size(goneBytes))." : nil,
                       replaced > 0 ? "\(n(replaced)) of the new ones \(replaced == 1 ? "replaces an older copy" : "replace older copies")." : nil,
                       updated > 0 ? "Updates tags or covers of \(Wording.count(updated, "track"))." : nil].compactMap { $0 }
@@ -435,9 +459,10 @@ public enum LibraryState: Sendable, Equatable {
         guard let run = running else { return }
         let rows = runningRows, now = await backend.currentDevice()
         running = nil; runningRows = []; control = nil; currentTrack = nil
-        startFresh = false
         switch result {
         case .success(let report):
+            // A sync that was cut short goes on erasing next time.
+            if report.ending == .complete { startFresh = false }
             let past = PastSync(report, rows: rows, run: run, pod: pod)
             pastSyncs.insert(past, at: 0)
             pastSyncs = Array(pastSyncs.prefix(200))
@@ -497,8 +522,11 @@ public enum LibraryState: Sendable, Equatable {
     }
 
     public func setUpPod() {
-        guard let pod = connectedPod, pod.problem == .needsSetup else { return }
-        work { [backend] in try await backend.setUp(pod, name: pod.name) }
+        guard let pod = connectedPod, pod.problem == .needsSetup || pod.problem == .blank else { return }
+        work { [backend, preferences] in
+            try await backend.setUp(pod, name: pod.name)
+            preferences.setUpHere = preferences.setUpHere.filter { $0 != pod.id } + [pod.id]
+        }
     }
 
     public var canForget: Bool { podState != nil && !isSyncing && !isBusy }
@@ -553,11 +581,15 @@ public enum LibraryState: Sendable, Equatable {
         if let pod = connectedPod {
             switch pod.problem {
             case .needsSetup: out.append(Note("setup", .info, "This iPod has no music database yet", "jacket can set it up. That adds folders and an empty database and removes nothing.", [.setUpPod]))
+            case .blank: out.append(Note("setup", .info, "This iPod's disk is empty", Wording.blank, [.setUpPod]))
             case .unreadable: out.append(Note("unreadable", .warning, "jacket can't read this iPod's music database", "It may be damaged. jacket won't write to the iPod in this state.", [.showPodInFinder, .checkPod]))
             case .refused(let why): out.append(Note("refused", .warning, "jacket won't write to this iPod", why, [.checkPod]))
             case nil:
-                if pod.musicMaySync, !allowsMusic.contains(pod.id) {
-                    out.append(Note("music", .warning, "Music may sync this iPod by itself", "It would replace what jacket puts there. In Music's settings, under Devices, tick \u{201C}Prevent iPods, iPhones and iPads from syncing automatically\u{201D}.", [.openMusic, .checkMusicAgain, .allowMusic]))
+                if needsFinderCheck, plan?.isEmpty == false { out.append(Note("finder", .info, Wording.finderTitle, Wording.finder + " " + Wording.finderNew, [.openFinder, .finderIsOff])) }
+                if isErasing, let n = plan?.erased.count, n > 0 { out.append(Note("erase", .warning, "The next sync erases \(Wording.count(n, "song")) on \(pod.name)", "They're gone for good then. Nothing has been deleted yet.", [.dontErase])) }
+                if shouldStartSmall {
+                    let why = preferences.setUpHere.contains(pod.id) ? "This iPod was set up from scratch, so only the iPod itself can show that it accepts jacket's database." : "This is jacket's first sync with this iPod."
+                    out.append(Note("small", .info, "Start with one album", why + " Tick just one, sync, eject and play it. If that works, tick the rest.", [.showSelection, .dismiss("small")]))
                 }
             }
             if isLeftAlone || isUnknown { out.append(Note("alone", .info, "jacket leaves this iPod alone", "It has music from another library.", [.usePod])) }
@@ -572,9 +604,6 @@ public enum LibraryState: Sendable, Equatable {
         if let other = plan?.otherLibrary {
             out.append(Note("other", .warning, "This iPod was filled from another library folder", "It was \(other). Syncing makes the iPod match your current selection.", (screen == .changes ? [] : [.showChanges]) + [.leavePodAlone]))
         }
-        if let state = connectedPod?.state, state.tracks.isEmpty, let plan, !plan.isEmpty, screen == .changes {
-            out.append(Note("first", .info, "First sync to this iPod", "\(Wording.count(plan.count, "track")), \(Wording.size(plan.space.adding)). It can take hours, and you can stop at any time."))
-        }
         if showsWelcome, isLibraryScreen, libraryState == .ready {
             out.append(Note("welcome", .info, "Everything is ticked to start with", "Except smaller editions of albums you have in a fuller one. Untick what should stay home.", [.dismiss("welcome")]))
         }
@@ -582,7 +611,7 @@ public enum LibraryState: Sendable, Equatable {
             out.append(Note("problems", .warning, "\(Wording.count(n, "file")) in your library can't be read", library!.problems.prefix(3).map { ($0.path as NSString).lastPathComponent }.joined(separator: ", ") + (n > 3 ? " and \(n - 3) more" : "") + ". jacket leaves \(n == 1 ? "it" : "them") out.", [.dismiss("problems")]))
         }
         // The iPod's own page says these itself.
-        return screen == .pod ? out.filter { !["disk", "setup", "unreadable", "refused", "alone", "first"].contains($0.id) } : out
+        return screen == .pod ? out.filter { !["disk", "setup", "unreadable", "refused", "alone", "finder"].contains($0.id) && ($0.id != "erase" || podPage.kind != .erasing) } : out
     }
     private var dismissed: Set<String> = []
 
@@ -615,16 +644,18 @@ public enum LibraryState: Sendable, Equatable {
         case .showSelection: show(.selection)
         case .showFailed: show(.pastSyncs)
         case .sync: sync()
-        case .checkMusicAgain, .checkPod: Task { await lookAgain() }
-        case .allowMusic: if let p = connectedPod { allowsMusic.insert(p.id) }
-        case .usePod: if let p = connectedPod { preferences.podDecisions[p.id] = nil; refresh(); show(.pod) }
+        case .checkPod: Task { await lookAgain() }
+        case .finderIsOff: if let p = connectedPod, needsFinderCheck { preferences.finderChecked.append(p.id); answers += 1 }
+        case .dontErase: dontErase()
+        case .dismiss("small"): if let p = connectedPod { preferences.smallStartDismissed.append(p.id); answers += 1 }
+        case .usePod: if let p = connectedPod { startFresh = false; preferences.podDecisions[p.id] = nil; refresh(); show(.pod) }
         case .leavePodAlone: decide(use: false)
         case .setUpPod: setUpPod()
         case .tryEject: eject()
         case .dismiss("welcome"): showsWelcome = false
         case .dismiss("sync"): syncProblem = nil
         case .dismiss(let id): dismissed.insert(id)
-        case .chooseLibrary, .openMusic, .showPodInFinder: return false
+        case .chooseLibrary, .openFinder, .showPodInFinder: return false
         }
         return true
     }

@@ -172,7 +172,7 @@ private struct NoteStack: View {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Image(systemName: note.style == .warning ? "exclamationmark.triangle.fill" : note.style == .success ? "checkmark.circle.fill" : "info.circle")
                             .foregroundStyle(note.style == .warning ? AnyShapeStyle(.yellow) : AnyShapeStyle(.secondary)).accessibilityLabel(note.style == .warning ? "Warning" : "Note")
-                        Text("\(Text(note.title + (note.text.isEmpty ? "" : ". ")).bold())\(note.text)").frame(minWidth: 280, maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                        Text("\(Text(note.title + (note.text.isEmpty ? "" : note.title.hasSuffix("?") ? " " : ". ")).bold())\(note.text)").frame(minWidth: 220, maxWidth: .infinity, alignment: .leading)
                         ForEach(note.actions, id: \.self) { a in Button(a.label) { Actions.perform(a, model, window) }.controlSize(.small).tint(.primary).fixedSize() }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 9)

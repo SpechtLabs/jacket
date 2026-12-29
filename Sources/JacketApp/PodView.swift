@@ -75,8 +75,22 @@ private struct PodText: View {
                 Button("Review the Changes") { model.show(.changes) }
                 Button("Choose Music") { model.show(.selection) }
             }
+        case .erasing:
+            BigButton(title: model.syncButton.title, detail: model.syncButton.detail, symbol: "arrow.triangle.2.circlepath", spoken: model.syncButton.spoken) { model.pressSyncButton() }
+                .disabled(!model.syncButton.isEnabled).help(model.syncButton.help)
+            HStack(spacing: 10) {
+                Button("Don't Erase") { model.dontErase() }.help("Goes back to the question what should happen to the music on this iPod")
+                Button("Review the Changes") { model.show(.changes) }
+            }
+        case .finderCheck:
+            Text(Wording.finderNew).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button("It's Off") { model.perform(.finderIsOff) }.buttonStyle(ProminentStyle()).help("jacket won't ask about this iPod again")
+                Button("Open the Finder") { Actions.showPod(model) }
+            }.controlSize(.large)
         case .syncing:
             Button(model.syncButton.title) { model.stop() }.controlSize(.large).disabled(!model.syncButton.isEnabled)
+            Text("Keep the lid open and the Mac on power.").font(.callout.weight(.medium))
             Text("Don't unplug the iPod yet. Stopping is safe: finished tracks stay, and the next sync carries on from there.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         case .done:
             BigButton(title: "Eject", detail: "Then it's safe to unplug", symbol: "eject.fill", spoken: "Eject \(model.podName)") { model.eject() }.disabled(!model.canEject)
@@ -87,7 +101,7 @@ private struct PodText: View {
                 Button("Choose Music") { model.show(.selection) }.controlSize(.large)
             }
         case .tooMuch: Button("Choose Music") { model.show(.selection) }.buttonStyle(ProminentStyle()).controlSize(.large)
-        case .needsSetup: BigButton(title: "Set Up This iPod", detail: "backs up first", symbol: "wand.and.sparkles", spoken: "Set up this iPod. Backs up first.") { model.setUpPod() }
+        case .needsSetup, .blank: BigButton(title: "Set Up This iPod", detail: "backs up first", symbol: "wand.and.sparkles", spoken: "Set up this iPod. Backs up first.") { model.setUpPod() }
         case .unreadable, .refused, .withoutDisk:
             HStack(spacing: 10) {
                 Button("Look Again") { model.perform(.checkPod) }.controlSize(.large)

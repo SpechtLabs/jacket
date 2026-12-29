@@ -11,7 +11,7 @@ import PodSync
 public enum DemoScene: String, CaseIterable, Sendable {
     case selection, changes, syncing, done, stopped, interrupted, upToDate = "up-to-date", tooMuch = "too-much", past
     case firstRun = "first-run", scanning, libraryMissing = "library-missing"
-    case noPod = "no-ipod", neverPod = "never-ipod", noDisk = "no-disk", unknownPod = "unknown-ipod", newPod = "new-ipod", needsSetup = "no-database", unreadable, arriving, music, otherLibrary = "other-library"
+    case noPod = "no-ipod", neverPod = "never-ipod", noDisk = "no-disk", unknownPod = "unknown-ipod", newPod = "new-ipod", needsSetup = "no-database", blank = "empty-disk", unreadable, arriving, finderCheck = "finder-check", erasing, otherLibrary = "other-library"
 }
 
 /// Invented music and an invented iPod. Touches no files outside its own temporary folder and no devices.
@@ -37,7 +37,7 @@ public final class DemoBackend: Backend, @unchecked Sendable {
         case .upToDate: pod.tracks = Self.tracks(Self.wanted(library), offset: 0, added: now.addingTimeInterval(-40 * 86400)); pod.lastSync = now.addingTimeInterval(-600)
         case .tooMuch: pod.capacity = 55_300_000_000; pod.freeSpace = 300_000_000
         case .interrupted: pod.interruption = Interruption(started: now.addingTimeInterval(-86400), done: 43, total: 160, leftovers: ["iPod_Control/Music/F07/QK3PZD.m4a"])
-        case .unknownPod: pod.name = "Ines's iPod"; pod.modelName = "iPod classic 120 GB (2008)"; pod.isBlack = true; pod.capacity = 119_700_000_000; pod.tracks = Self.foreign(1204); pod.lastSync = nil; pod.libraryRoot = nil; pod.freeSpace = pod.capacity - 9_000_000_000
+        case .unknownPod, .erasing: pod.name = "Ines's iPod"; pod.modelName = "iPod classic 120 GB (2008)"; pod.isBlack = true; pod.capacity = 119_700_000_000; pod.tracks = Self.foreign(1204); pod.lastSync = nil; pod.libraryRoot = nil; pod.freeSpace = pod.capacity - 9_000_000_000
         case .newPod: pod.tracks = []; pod.lastSync = nil; pod.libraryRoot = nil; pod.freeSpace = pod.capacity - 300_000_000
         case .otherLibrary: pod.libraryRoot = "/Volumes/Old/Music"
         default: break
@@ -46,12 +46,13 @@ public final class DemoBackend: Backend, @unchecked Sendable {
         var connected = ConnectedPod(id: Self.guid.description, name: pod.name, volume: URL(filePath: "/Volumes/IPOD"), state: pod)
         if scene == .unreadable { connected.state = nil; connected.problem = .unreadable; state = nil }
         if scene == .needsSetup { connected.state = nil; connected.problem = .needsSetup; connected.name = "IPOD"; state = nil }
-        if scene == .music { connected.musicMaySync = true }
+        if scene == .blank { connected.state = nil; connected.problem = .blank; connected.name = "IPOD"; state = nil }
+        if scene == .finderCheck { connected.finderMaySync = true }
         device = switch scene { case .noPod, .neverPod, .firstRun, .scanning, .arriving: .none; case .noDisk: .withoutDisk; default: .pod(connected) }
     }
 
     /// What the Mac remembers from before, and which tracks are new since then.
-    var remembered: PodState? { lock.withLock { [.unknownPod, .newPod, .needsSetup, .unreadable].contains(scene) ? nil : state } }
+    var remembered: PodState? { lock.withLock { [.unknownPod, .erasing, .newPod, .needsSetup, .blank, .unreadable].contains(scene) ? nil : state } }
 
     public func devices() -> AsyncStream<Device> { AsyncStream { c in lock.withLock { feed = c; c.yield(device) } } }
     public func currentDevice() async -> Device { lock.withLock { device } }
@@ -290,12 +291,13 @@ public final class DemoBackend: Backend, @unchecked Sendable {
 
     /// Goes to the state the scene is about, as soon as the model has the library and the iPod.
     @MainActor public static func play(_ scene: DemoScene, on model: AppModel) async {
-        for _ in 0..<200 where model.libraryState != .ready || model.podState == nil { if [.firstRun, .scanning, .libraryMissing, .neverPod, .unreadable, .needsSetup].contains(scene) { return }; try? await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<200 where model.libraryState != .ready || model.podState == nil { if [.firstRun, .scanning, .libraryMissing, .neverPod, .unreadable, .needsSetup, .blank].contains(scene) { return }; try? await Task.sleep(for: .milliseconds(20)) }
         switch scene {
         case .selection, .tooMuch, .noPod: model.show(.selection)
         case .changes, .interrupted, .otherLibrary: model.show(.changes)
         case .stopped: model.show(.changes); model.sync()
         case .arriving: try? await Task.sleep(for: .milliseconds(1500)); await model.demoBackend?.arrive()
+        case .erasing: model.decide(use: true, erase: true); model.show(.pod)
         case .past: model.show(.pastSyncs)
         case .syncing, .done: model.sync()
         default: break
