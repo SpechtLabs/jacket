@@ -32,6 +32,15 @@ import UserNotifications
         followProgress()
     }
 
+    /// A saved position can be on a display that's gone.
+    func bringWindowOnScreen() async {
+        for _ in 0..<20 {
+            guard let w = Quiet.mainWindow else { try? await Task.sleep(for: .milliseconds(50)); continue }
+            if !Placement.isReachable(w.frame, on: NSScreen.screens.map(\.visibleFrame)) { w.center() }
+            return
+        }
+    }
+
     func applicationDidBecomeActive(_ notification: Notification) { model.appBecameActive() }
 
     /// Closing the window ends the app, unless a sync still runs.

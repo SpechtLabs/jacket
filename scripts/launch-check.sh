@@ -10,6 +10,10 @@ if [ -z "$target" ]; then
     target=$(swift build --package-path "$here" -c release --product jacket --show-bin-path)/jacket
 fi
 [ -d "$target" ] && target="$target/Contents/MacOS/jacket"
+# The app remembers its window; what it remembers here must not reach the settings of the person at this Mac.
+CFFIXED_USER_HOME="$here/.build/launch-check-home"
+export CFFIXED_USER_HOME
+mkdir -p "$CFFIXED_USER_HOME/Library/Preferences"
 failed=0
 for scene in $("$target" --scenes); do
     for look in light dark; do

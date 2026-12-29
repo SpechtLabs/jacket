@@ -269,6 +269,13 @@ import Testing
         for c in p.removals + p.updates + p.additions { run.apply(.started(c.id)); run.apply(.finished(c.id)); #expect(run.fraction > last); last = run.fraction }
         #expect(abs(last - 1) < 0.0001)
     }
+    @Test func aWindowMostlyOffTheDisplayIsNoticed() {
+        let screen = CGRect(x: 0, y: 0, width: 1800, height: 1130)
+        #expect(Placement.isReachable(CGRect(x: 300, y: 200, width: 1120, height: 720), on: [screen]))
+        #expect(!Placement.isReachable(CGRect(x: -1006, y: 200, width: 1120, height: 720), on: [screen]))
+        #expect(Placement.isReachable(CGRect(x: -1500, y: 200, width: 1120, height: 720), on: [screen, CGRect(x: -1800, y: 0, width: 1800, height: 1130)]))
+        #expect(!Placement.isReachable(CGRect(x: 0, y: 0, width: 900, height: 600), on: []))
+    }
     @Test func damageIsWordedWithAndWithoutAPosition() {
         #expect(Wording.failure(.sourceDamaged(at: 134), file: "a.flac") == "a.flac is damaged at 2:14.")
         #expect(Wording.failure(.sourceDamaged(at: nil), file: "a.flac") == "a.flac is damaged. jacket can't tell where.")
