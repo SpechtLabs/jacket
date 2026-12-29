@@ -28,28 +28,17 @@ import SwiftUI
         watcher = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: nil) { note in
             nonisolated(unsafe) let object = note.object
             MainActor.assumeIsolated { if let w = object as? NSWindow, w.sheetParent == nil {
-                if !w.frameAutosaveName.isEmpty { w.setFrameAutosaveName("") }
                 if w.frame.minX > -10_000 { w.setFrameOrigin(NSPoint(x: -20_000, y: 200)) }
             } }
         }
     }
 
-    /// The app next opened by a person must not appear where a quiet run put its windows.
+    /// The app next opened by a person must not appear where a quiet run put its windows, so nothing about them is saved.
     private static func keepSavedFrames() {
-        saved = frames()
-        atexit {
-            MainActor.assumeIsolated {
-                let d = UserDefaults.standard
-                for key in Quiet.frames().keys where Quiet.saved[key] == nil { d.removeObject(forKey: key) }
-                for (key, value) in Quiet.saved { d.set(value, forKey: key) }
-                d.synchronize()
-            }
-        }
-    }
-    private static var saved: [String: Any] = [:]
-    private static func frames() -> [String: Any] {
-        let domain = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
-        return (UserDefaults.standard.persistentDomain(forName: domain) ?? [:]).filter { $0.key.hasPrefix("NSWindow Frame") || $0.key.hasPrefix("NSSplitView") }
+        let name: @convention(block) (AnyObject, NSString) -> Bool = { _, _ in true }
+        if let m = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.setFrameAutosaveName(_:))) { method_setImplementation(m, imp_implementationWithBlock(name)) }
+        let save: @convention(block) (AnyObject, NSString) -> Void = { _, _ in }
+        if let m = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.saveFrame(usingName:))) { method_setImplementation(m, imp_implementationWithBlock(save)) }
     }
 
     static var mainWindow: NSWindow? { NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0.styleMask.contains(.resizable) } }
