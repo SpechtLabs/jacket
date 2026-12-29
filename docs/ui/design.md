@@ -102,6 +102,7 @@ Two sections, at most two levels (HIG).
 | The iPod's name, e.g. "Marlow's iPod" (or "No iPod") | Selection | `checklist` | |
 | | Changes | `plusminus` | number of changes, tinted with the accent |
 | | Past syncs | `clock.arrow.circlepath` | |
+| | Diagnostics | `stethoscope` | |
 | Library | Artists | `music.microphone` | count |
 | | Albums | `square.stack` | count |
 | | Singles | `music.note` | count |
@@ -134,7 +135,7 @@ The Sync button's label is its state:
 | | Rescan Library | ⌘R |
 | Edit | Undo Tick Changes / Redo | ⌘Z / ⇧⌘Z |
 | | Tick All, Untick All | ⌘A then Space; menu items without shortcuts |
-| View | iPod, Selection, Changes, Past Syncs, Albums | ⌘1 to ⌘5 |
+| View | iPod, Selection, Changes, Past Syncs, Albums, Diagnostics | ⌘1 to ⌘6 |
 | | Show Only Changes | ⌥⌘C |
 | | Show Inspector | ⌥⌘I |
 | | Show Only Ticked | ⌥⌘T |
@@ -142,6 +143,7 @@ The Sync button's label is its state:
 | | Stop After This Track | ⌘. |
 | | Eject | ⌘E |
 | | Show iPod in Finder | |
+| | Show Diagnostics, Quick Disk Test | |
 | | Forget This iPod… | |
 
 Undo covers ticks only, named as the HIG asks ("Undo Untick Vesper Lanes"). A finished sync isn't undone with ⌘Z; you reverse it by changing ticks and syncing again.
@@ -473,6 +475,18 @@ The first page, and the one the window opens on. It answers three questions with
 - After a sync, Eject is the big button.
 
 Orange is for what a sync changes, so secondary buttons are neutral.
+
+## Diagnostics
+
+A list like Changes, for someone who has just bought an old iPod.
+
+- The headline counts what was found. There's no score, because nothing on an iPod classic would support one.
+- What needs attention comes first and is explained there. In its group further down, the same finding keeps to one line.
+- Every value names its source, and every limit says whose it is. "Not available" comes with the reason.
+- Each state has a sign of its own shape. Orange stays reserved for what a sync changes.
+- The read test draws speed over the disk in the neutral colour of the capacity bar. Slow and unreadable places are signs below the columns, so a short column and a warning can't be mistaken for each other. The chart fills in while the test runs.
+- A test and a sync exclude each other. Cancelling works at once even if the disk hangs.
+- Looking starts by itself when the page opens, because it only reads. The read test waits for a click.
 
 ## Pictures and the launch check
 

@@ -41,7 +41,7 @@ Restart it by holding **Menu** and the centre button until the Apple logo appear
 
 ## It stops at the same song
 
-Old iPod disks fail slowly. If the message names the iPod and not your library, try once more. If it stops again, check the disk in Disk Utility before you trust it with more.
+Old iPod disks fail slowly. If the message names the iPod and not your library, try once more. If it stops again, [test the disk](diagnose.md) before you trust it with more.
 
 ## Songs don't play on the iPod
 
