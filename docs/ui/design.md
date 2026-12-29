@@ -489,6 +489,6 @@ Debug builds take the pictures in `docs/.vuepress/public/images`: `jacket --demo
 - There's no setting for rescanning when the app opens. It always lists the folder, and unchanged files come from a cache.
 - Singles can be opened to tick single tracks.
 - An iPod without a music database gets a "Set up this iPod" button.
-- If Music may sync the iPod by itself, a note says so and Sync waits for "Check again" or "Sync anyway".
+- jacket can't read whether the Finder syncs an iPod by itself. It asks once per iPod, and Sync waits for "It's Off".
 - Half-copied files from an interrupted sync are removed at the start of the next sync, not when the iPod is plugged in.
 - The accent colour is made in code instead of an asset catalogue, so the app has no resource bundle.
