@@ -49,7 +49,7 @@ public final class DiskImage: @unchecked Sendable {
         file = scratch.url.appending(path: "disk.dmg")
         volume = scratch.url.appending(path: "mount", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: volume, withIntermediateDirectories: true)
-        try run("/usr/bin/hdiutil", ["create", "-size", "\(megabytes)m", "-fs", format.rawValue, "-volname", "JACKETTEST", "-layout", "NONE", "-quiet", file.path])
+        try Self.alone(["create", "-size", "\(megabytes)m", "-fs", format.rawValue, "-volname", "JACKETTEST", "-layout", "NONE", file.path])
         try attach()
     }
 
@@ -62,15 +62,24 @@ public final class DiskImage: @unchecked Sendable {
         try attach()
     }
 
-    public func attach() throws {
-        try run("/usr/bin/hdiutil", ["attach", file.path, "-nobrowse", "-mountpoint", volume.path, "-quiet", "-owners", "off"])
+    /// One disk is made, attached or detached at a time, by all test processes together. macOS 26 mounts FAT32 through its
+    /// service fskitd, which can crash when several come and go at once ("no mountable file systems", or a hang).
+    private static func alone(_ arguments: [String]) throws {
+        let fd = open(URL.temporaryDirectory.appending(path: "jacket-test-hdiutil.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard fd >= 0, flock(fd, LOCK_EX) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(fd) }
+        try run("/usr/bin/hdiutil", arguments)
+    }
+
+    public func attach(readOnly: Bool = false) throws {
+        try Self.alone(["attach", file.path, "-nobrowse", "-mountpoint", volume.path] + (readOnly ? ["-readonly"] : ["-owners", "off"]))
         attached = true
     }
     public func detach(force: Bool = false) throws {
         guard attached else { return }
         var last: CommandFailed?
         for attempt in 0..<20 {
-            do { try run("/usr/bin/hdiutil", ["detach", volume.path, "-quiet"] + (force || attempt > 10 ? ["-force"] : [])); attached = false; return } catch let e as CommandFailed { last = e; Thread.sleep(forTimeInterval: 0.2) }
+            do { try Self.alone(["detach", volume.path] + (force || attempt > 10 ? ["-force"] : [])); attached = false; return } catch let e as CommandFailed { last = e; Thread.sleep(forTimeInterval: 0.2) }
         }
         throw last!
     }

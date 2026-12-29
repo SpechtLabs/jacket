@@ -163,9 +163,9 @@ import TestSupport
         let image = try DiskImage(.hfsPlusJournaled)
         try FakePod.make(at: image.volume)
         try image.detach()
-        try run("/usr/bin/hdiutil", ["attach", image.file.path, "-nobrowse", "-readonly", "-mountpoint", image.volume.path, "-quiet"])
+        try image.attach(readOnly: true)
         #expect(throws: GateError.readOnlyVolume) { try WriteAccess.checking(#require(Pod(at: image.volume))) }
-        try run("/usr/bin/hdiutil", ["detach", image.volume.path, "-quiet"])
+        try image.detach()
         image.forget()
     }
 }
