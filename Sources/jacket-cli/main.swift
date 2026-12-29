@@ -123,7 +123,7 @@ func describe(_ e: any Error) -> String {
 }
 
 /// Asks the gate, and says so if the iPod isn't just without a database but empty.
-func access(_ pod: Pod, _ gate: (Pod) throws -> WriteAccess) throws -> WriteAccess {
+func access<T>(_ pod: Pod, _ gate: (Pod) throws -> T) throws -> T {
     do { return try gate(pod) } catch GateError.needsFinderSetup where pod.isBlank {
         throw fail("This iPod's disk is empty, and jacket can't set up this model yet. The Finder can, by restoring it. That erases everything on the iPod.")
     }
@@ -246,7 +246,13 @@ func main() async throws {
         switch PodMonitor.current() {
         case .none: print("No iPod is connected.")
         case .attachedWithoutDisk(let usb): print("An iPod is attached, but its disk isn't mounted. \(usb)")
-        case .blank(let pod): showBasics(pod); print("  volume        \(pod.layout.volume.path)\nThe disk has no iPod folders. Set it up with: jacket-cli initialize")
+        case .blank(let pod):
+            showBasics(pod)
+            print("  volume        \(pod.layout.volume.path)")
+            do {
+                try access(pod, WriteAccess.checkSettingUp)
+                print("The disk has no iPod folders. Set it up with: jacket-cli initialize")
+            } catch { print(describe(error)) }
         case .connected(let pod): showBasics(pod); print("  volume        \(pod.layout.volume.path)\n\(finderHint)")
         }
 

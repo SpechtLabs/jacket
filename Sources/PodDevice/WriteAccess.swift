@@ -125,13 +125,20 @@ public struct WriteAccess: Sendable {
         return (guid, capabilities)
     }
 
+    /// Throws what `initializing` would refuse this iPod for, whatever is on its disk: its model, no GUID, a read-only volume.
+    public static func checkSettingUp(_ pod: Pod) throws { _ = try deviceToSetUp(pod) }
+
+    private static func deviceToSetUp(_ pod: Pod) throws -> FireWireGUID {
+        let (guid, capabilities) = try checkDevice(pod)
+        guard !capabilities.isExperimental else { throw GateError.needsFinderSetup }
+        return guid
+    }
+
     /// Sets up an iPod that has no music: makes the folders and a signed, empty database. Refuses if there is any
     /// track in a database or any file in the music folder, if it can't tell because the disk
     /// doesn't answer, and on every model but the classic. Call it while holding the iPod's lock.
     public static func initializing(_ pod: Pod, named name: String) throws -> WriteAccess {
-        let (guid, capabilities) = try checkDevice(pod)
-        guard !capabilities.isExperimental else { throw GateError.needsFinderSetup }
-        let files = FileManager.default, layout = pod.layout
+        let guid = try deviceToSetUp(pod), files = FileManager.default, layout = pod.layout
         if try answer({ try DurableFiles.exists(layout.database) }) {
             let bytes = try answer { try DurableFiles.contents(layout.database) }
             if !bytes.isEmpty {

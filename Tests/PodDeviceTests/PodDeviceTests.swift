@@ -24,9 +24,12 @@ import TestSupport
         #expect(nano.isBlank && nano.model.generation == .nano2)
         #expect(throws: GateError.needsFinderSetup) { try WriteAccess.initializing(nano, named: "No") }
         #expect(throws: GateError.needsFinderSetup) { try WriteAccess.checking(nano) }
+        // `jacket-cli ipods` asks this before it suggests setting one up.
+        #expect(throws: GateError.needsFinderSetup) { try WriteAccess.checkSettingUp(nano) }
         #expect(try FileManager.default.contentsOfDirectory(atPath: image.volume.path).allSatisfy { $0.hasPrefix(".") })
         let pod = try #require(look(USBIdentity.classicProduct))
         #expect(pod.isBlank && pod.guid == Sample.guid && PodConnection(pod) == .blank(pod))
+        #expect(throws: Never.self) { try WriteAccess.checkSettingUp(pod) }
         // Setting up makes the folders; afterwards it's an ordinary iPod.
         let store = BackupStore(folder: Scratch().folder("backups"))
         #expect(try store.create(of: pod).files.isEmpty)

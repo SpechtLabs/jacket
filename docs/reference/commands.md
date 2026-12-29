@@ -10,7 +10,7 @@ permalink: /reference/commands/
 
 | Command | Does | Changes the iPod |
 | ------- | ---- | ---------------- |
-| `ipods` | Shows the connected iPod | |
+| `ipods` | Shows the connected iPod, and whether jacket can set it up if its disk is empty | |
 | `inspect <volume>` | Shows model, space, music and the last sync | |
 | `verify <volume>` | Checks files, signature and whether jacket may write | |
 | `diagnose <volume>` | Reports on the disk, the connection, the firmware and the music data. See [Check an iPod's health](../guides/diagnose.md) | |
