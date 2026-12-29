@@ -89,6 +89,26 @@ final class FakeDisk: DiskReader, @unchecked Sendable {
         #expect(r.ending == .disconnected); #expect(r.unreadable.isEmpty); #expect(r.bytesRead == Int64(20 * mb))
     }
 
+    /// macOS says "input/output error" for a while before it notices that the disk is gone.
+    @Test func aPulledCableLeavesNoUnreadableSongs() async {
+        let test = ReadTest(full(files(10)), reader: FakeDisk { path, offset, _ in
+            switch path { case "F1": offset == 0 ? .error(EIO) : .speed(25e6); case "F4": offset < 2 << 20 ? .speed(25e6) : .error(EIO); case "F5": .error(EIO); case "F6": .error(ENXIO); default: .speed(25e6) }
+        })
+        let r = await test.run()
+        #expect(r.ending == .disconnected)
+        // The bad place in F1 is real: the disk went on reading after it.
+        #expect(r.unreadableFiles == ["F1"]); #expect(r.uncertainErrors == 6); #expect(r.bins.reduce(0) { $0 + $1.failures } == 1)
+    }
+
+    /// The disk hangs in a file it had just given errors for.
+    @Test func aHangingDiskLeavesNoUnreadableSongs() async {
+        let gate = DispatchSemaphore(value: 0)
+        let test = ReadTest(full(files(4)), reader: FakeDisk { path, offset, _ in path != "F2" ? .speed(25e6) : offset == 0 ? .error(EIO) : offset == 1 << 20 ? .speed(25e6) : .hang(gate) }, giveUp: 0.5)
+        let r = await test.run()
+        #expect(r.ending == .noAnswer); #expect(r.unreadable.isEmpty); #expect(r.uncertainErrors == 1)
+        gate.signal(); gate.signal(); gate.signal()
+    }
+
     @Test func cancellingWorksWhileTheDiskHangs() async {
         let gate = DispatchSemaphore(value: 0), test = ReadTest(full(files(10)), reader: FakeDisk { path, _, _ in path == "F2" ? .hang(gate) : .speed(25e6) })
         let started = Date.now

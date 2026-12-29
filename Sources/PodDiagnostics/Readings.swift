@@ -58,7 +58,7 @@ public struct ServiceGuide: Sendable {
         "Eject the iPod and unplug it from the Mac. Switch off Hold.",
         "Hold Menu and the centre button for about six seconds, until the Apple logo appears.",
         "Let go of Menu at once and hold the centre button and Previous (⏮) until the logo goes away and the diagnostic screen appears. If it starts normally instead, try again; it often takes a few attempts.",
-        "Press Menu for Manual Test. Don't press Previous, which starts all tests one after the other. The Previous and Next buttons move through the lists, the centre button opens an entry, and Menu goes back.",
+        "The first screen asks for Manual Test or Auto Test. Press Menu for Manual Test. Don't press Previous here, because it starts all tests one after the other. In the lists that follow, Previous and Next move up and down, the centre button opens an entry, and Menu goes back.",
     ])
     /// To the disk's SMART values.
     public static let smart = steps([

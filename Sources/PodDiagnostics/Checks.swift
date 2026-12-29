@@ -7,6 +7,8 @@ enum Limits {
     static let reallocated = "Google, “Failure Trends in a Large Disk Drive Population” (2007): after the first reallocated sector a drive was 14 times as likely to fail within 60 days. Those were large drives in servers."
     /// More than this many reallocated sectors.
     static let manyReallocated = 10
+    /// Days between two readings before growth counts.
+    static let growthDays = 3.0
     static let repairer = "a rule of thumb of MRG Studio, who repair iPods: more than 10. Not Apple's"
     /// How far the disk may be from the size on the box. Real 80, 120 and 160 GB disks are within a thousandth.
     static let sizeTolerance = 0.03
@@ -96,7 +98,7 @@ extension Report {
             let build = f.info?["BuildID"].map { ", build \($0)" } ?? ""
             if let family, let newest = ClassicFirmware.newest[family] {
                 if ClassicFirmware.isOlder(v, than: newest) {
-                    out.append(.init("identity.firmware", "Firmware", v + build, .look, source: source, "\(newest) is the newest for this iPod. Finder offers it; let it update, not restore, because restoring erases the iPod.", basis: list))
+                    out.append(.init("identity.firmware", "Firmware", v + build, .fact, source: source, "\(newest) is the newest for this iPod. Finder may offer it as an update. Never choose Restore, which erases the iPod.", basis: list))
                 } else {
                     let twin = family == 35 ? " There's a 2.0.5 as well, but only for a later version of the hardware." : ""
                     out.append(.init("identity.firmware", "Firmware", v + build, .fine, source: source, "That's the newest for this iPod.\(twin)", basis: list))
@@ -194,6 +196,9 @@ extension Report {
     private static func kindOfDisk(_ f: Facts) -> Finding {
         if f.model.hasFlash { return .init("disk.kind", "Hard disk or flash", "flash memory", .fact, source: "The model", "Every \(f.model.family == .nano ? "iPod nano" : "iPod shuffle") has it.") }
         let medium = f.registry?.medium
+        if let t = f.readTest, t.jumps != nil, t.musicBytes < ReadPlan.enoughToTell {
+            return .init("disk.kind", "Hard disk or flash", medium, medium == nil ? .notAvailable : .fact, source: medium == nil ? Origin.test : Origin.registry, "The read test can tell from about 1 GB of music upwards. With less, it stays in one corner of the disk, where a hard disk is fast as well.", basis: medium == nil ? Limits.own : nil)
+        }
         if let j = f.readTest?.jumps, let speed = f.readTest?.medianSpeed, speed <= Limits.usb2 || f.registry?.usb == nil {
             let basis = "a 1.8-inch disk turns 4,200 times a minute, so half a turn alone takes 7 ms"
             if j.median < Limits.flashJump {
@@ -216,17 +221,20 @@ extension Report {
         let share = t.musicBytes > 0 ? Double(t.bytesRead) / Double(t.musicBytes) : 0
         let percent = share >= 0.995 ? "all" : String(format: share < 0.1 ? "%.1f percent" : "%.0f percent", share * 100)
         let scope = "\(Format.size(t.bytesRead)), \(percent) of the music, in \(Format.duration(t.seconds))"
+        let isBroken = t.ending == .disconnected || t.ending == .noAnswer
+        let again = "Repeat the test with another cable and port before you decide anything."
+            + (t.uncertainErrors > 0 ? " The \(t.uncertainErrors == 1 ? "error" : "\(t.uncertainErrors) errors") right before the end \(t.uncertainErrors == 1 ? "doesn't" : "don't") count as unreadable songs, because a loose cable looks the same." : "")
         let ending: (String, Finding.State) = switch t.ending {
         case .complete: (share >= 0.995 ? "Every song was read." : "A sample from all over the disk. It can show that a disk is bad, but not that it's good; the full test reads everything.", .fact)
         case .cancelled: ("Cancelled before the end. The rest wasn't checked.", .fact)
-        case .disconnected: ("The iPod went away during the test. If nobody pulled the cable, the disk or the connection gave up.", .problem)
-        case .noAnswer: ("The disk stopped answering, so jacket ended the test. Unplug the iPod, restart it and copy what you need before anything else.", .problem)
+        case .disconnected: ("The iPod went away during the test. If nobody pulled the cable and the Mac didn't go to sleep, the disk or the connection gave up. \(again)", .problem)
+        case .noAnswer: ("The disk stopped answering, so jacket ended the test. Unplug the iPod, restart it and copy what you need before anything else. \(again)", .problem)
         }
         out.append(.init("disk.read", "Read test", scope, ending.1, source: Origin.test, ending.0))
 
         let bad = t.unreadableFiles
         out.append(bad.isEmpty ? .init("disk.unreadable", "Unreadable songs", "none", .fine, source: Origin.test, share >= 0.995 ? "Every byte of every song came back." : "None among what was read.")
-            : .init("disk.unreadable", "Unreadable songs", Format.count(bad.count, "file"), .problem, source: Origin.test, "The disk can't give these back. Save what matters, then plan to replace the disk. Deleting and copying the songs again may move them to a sound place, but it doesn't mend the disk.",
+            : .init("disk.unreadable", "Unreadable songs", Format.count(bad.count, "file"), .problem, source: Origin.test, isBroken ? "The disk didn't give these back, but the test didn't end properly either. Repeat it with another cable and port before you decide anything." : "The disk can't give these back. Save what matters, then plan to replace the disk. Deleting and copying the songs again may move them to a sound place, but it doesn't mend the disk.",
                     basis: "any unreadable file", details: bad.map { p in "\(p): \(t.unreadable.first { $0.path == p }!.reason)" }))
         if !t.short.isEmpty { out.append(.init("disk.short", "Songs that end early", Format.count(t.short.count, "file"), .problem, source: Origin.test, "The file system promises more than it delivers. Check it with diskutil.", details: t.short)) }
 
@@ -250,10 +258,10 @@ extension Report {
         if let j = t.jumps { out.append(.init("disk.jumps", "Access time", "\(Format.milliseconds(j.median)) in the middle, \(Format.milliseconds(j.slowest)) at most", .fact, source: "\(Origin.test), \(j.count) reads of 4 KB", "How long the disk takes to move its head and read a little.")) }
         if let c = t.counters {
             let bad = c.readErrors + c.readRetries
-            out.append(.init("disk.counters", "Errors during the test", bad == 0 ? "none" : "\(Format.count(c.readErrors, "error")), \(Format.count(c.readRetries, "retry", "retries"))", bad == 0 ? .fine : .problem, source: "\(Origin.registry), counters of the disk driver, before and after",
+            out.append(.init("disk.counters", "Errors during the test", bad == 0 ? "none" : "\(Format.count(c.readErrors, "error")), \(Format.count(c.readRetries, "retry", "retries"))", bad == 0 ? .fine : isBroken ? .look : .problem, source: "\(Origin.registry), counters of the disk driver, before and after",
                              (c.bytesRead > 0 ? "macOS fetched \(Format.size(c.bytesRead)) from the disk meanwhile." : "macOS counted nothing read from the disk, so the counters don't work here.")
                                 + (c.bytesWritten > 0 ? " Something wrote \(Format.size(c.bytesWritten)) to it. That wasn't the test; macOS keeps notes on disks." : "")
-                                + (bad == 0 ? "" : " With unreadable songs or slow spots in the same test, that points to the disk. Without them, try another cable and port first."), basis: bad == 0 ? nil : "any error"))
+                                + (bad == 0 ? "" : isBroken ? " \(again)" : " With unreadable songs or slow spots in the same test, that points to the disk. Without them, try another cable and port first."), basis: bad == 0 ? nil : "any error"))
         }
         return out
     }
@@ -281,11 +289,13 @@ extension Report {
             return d == 0 ? " Unchanged since \(Format.day(date))." : " That's \(Format.number(abs(d))) \(d > 0 ? "more" : "fewer") than on \(Format.day(date))."
         }
         if let n = now.reallocs {
-            let grew = (change(\.reallocs)?.0 ?? 0) > 0
+            // Compared with a reading that's a few days old, so that a typing mistake put right doesn't count as growth.
+            let old = list.dropLast().last { $0.reallocs != nil && now.date.timeIntervalSince($0.date) >= Limits.growthDays * 86400 }
+            let grew = old.map { n > $0.reallocs! } ?? false
             let state: Finding.State = n == 0 ? .fine : grew || n > Limits.manyReallocated ? .problem : .look
             out.append(.init("smart.reallocs", "Reallocs", Format.number(n), state, source: source,
-                             (n == 0 ? "The disk hasn't had to replace a bad sector." : "The number of bad sectors that the disk has replaced with spare ones. They're out of use and do no harm themselves, but a surface that starts to go tends to go on.\(grew ? " It's still growing: replace the disk." : n > Limits.manyReallocated ? " Plan to replace the disk." : " Note the value again in a few weeks.")") + trend(\.reallocs),
-                             basis: grew ? "\(Limits.own): any growth. \(Limits.reallocated)" : n > Limits.manyReallocated ? Limits.repairer : n > 0 ? Limits.reallocated : nil))
+                             (n == 0 ? "The disk hasn't had to replace a bad sector." : "The number of bad sectors that the disk has replaced with spare ones. They're out of use and do no harm themselves, but a surface that starts to go tends to go on.\(grew ? " It's still growing: plan to replace the disk." : n > Limits.manyReallocated ? " Plan to replace the disk." : " Note the value again in a few weeks.")") + trend(\.reallocs),
+                             basis: grew ? "\(Limits.own): any growth over at least \(Int(Limits.growthDays)) days. \(Limits.reallocated)" : n > Limits.manyReallocated ? Limits.repairer : n > 0 ? Limits.reallocated : nil))
         }
         if let n = now.pending {
             let grew = (change(\.pending)?.0 ?? 0) > 0
@@ -311,9 +321,9 @@ extension Report {
         out.append(.init("battery.usb", "Over USB", nil, .notAvailable, source: "\(Origin.live); \(Origin.registry)", "No charge, voltage, capacity or number of cycles appears in what an iPod classic says about itself or in macOS's entries for it.\(asks) jacket doesn't guess."))
         if let r = f.readings.last(where: { $0.millivolts != nil }), let v = r.millivolts {
             let ok = Limits.millivolts.contains(v)
-            out.append(.init("battery.voltage", "Voltage", "\(Format.number(v)) mV", ok ? .fact : .problem, source: "\(Origin.typed) on \(Format.day(r.date))",
+            out.append(.init("battery.voltage", "Voltage", "\(Format.number(v)) mV", ok ? .fact : .look, source: "\(Origin.typed) on \(Format.day(r.date))",
                              ok ? "Within what Apple accepted in its service tests. It shows how full the battery is now, not how much it still holds. Only the run time tells that."
-                                : "Outside what Apple accepted in its service tests. Charge the iPod for four hours and read it again; if it stays like this, replace the battery.",
+                                : "Outside what Apple accepted in its service tests. Charge the iPod for four hours and read it again.",
                              basis: "3,300 to 4,700 mV in Apple's testing procedures for the iPod of 2005. None are known for the classic."))
         } else { out.append(.init("battery.voltage", "Voltage", nil, .notChecked, source: Origin.typed, "The iPod's diagnostic mode shows it. The guide says where.")) }
         if let r = f.readings.last(where: { $0.hoursPlayed != nil }), let h = r.hoursPlayed {

@@ -137,7 +137,10 @@ import TestSupport
         try good.prefix(good.count - 9).write(to: waiting)
         #expect(throws: GateError.noDatabase) { try WriteAccess.checking(pod) }
         try good.write(to: waiting)
-        #expect(try WriteAccess.checking(pod).databaseHash == DurableFiles.sha256([UInt8](good)))
+        // It's a change, so only somebody who holds the lock may ask for it.
+        #expect(throws: GateError.unfinishedReplacement) { try WriteAccess.checking(pod) }
+        #expect(FileManager.default.fileExists(atPath: waiting.path) && !FileManager.default.fileExists(atPath: database.path))
+        #expect(try WriteAccess.checking(pod, finishing: true).databaseHash == DurableFiles.sha256([UInt8](good)))
         #expect(try Data(contentsOf: database) == good)
         #expect(!FileManager.default.fileExists(atPath: waiting.path))
     }

@@ -98,6 +98,7 @@ func describe(_ e: any Error) -> String {
     case GateError.unsupportedModel: "Only the iPod classic is supported."
     case GateError.readOnlyVolume: "The iPod is mounted read-only. It may be formatted for a system this Mac can't write to, or its file system may be damaged."
     case GateError.noDatabase: "There's no music database. If the iPod is empty, set it up with: jacket-cli initialize"
+    case GateError.unfinishedReplacement: "A save was cut off right before its end. The new database is complete. The next sync puts it in place, as long as nothing else is using the iPod."
     case GateError.unreadableDatabase(let why): "The music database can't be read, so jacket won't touch it. (\(why))"
     case GateError.unsupportedSignature(let n): "The database uses signature scheme \(n), which belongs to other models."
     case GateError.signatureMismatch: "The database's signature doesn't match this iPod's GUID. jacket won't write to it."
@@ -247,6 +248,8 @@ func main() async throws {
 
     case "verify":
         let pod = try args.pod()
+        // Says why there's no database. A save that was cut off is reported here, not finished.
+        if !FileManager.default.fileExists(atPath: pod.layout.database.path) { _ = try WriteAccess.checking(pod) }
         let health = try PodHealth(of: pod)
         print("files: \(health.missing.count) missing, \(health.wrongSize.count) with another size, \(health.unused.count) unused; \(health.artwork.count) problems with pictures")
         for line in health.missing.map({ "missing " + $0 }) + health.wrongSize.map({ "size " + $0 }) + health.artwork { print("  \(line)") }
@@ -285,7 +288,7 @@ func main() async throws {
     case "sync":
         let pod = try args.pod()
         if pod.usb != nil { warn(finderHint) }
-        let access = try WriteAccess.checking(pod), library = try await scan(args), plan = try makePlan(args, library, PodState(reading: pod))
+        let access = try WriteAccess.checking(pod, lockingIn: args.work), library = try await scan(args), plan = try makePlan(args, library, PodState(reading: pod))
         var options = SyncOptions(backups: args.backups, workFolder: args.work)
         options.writesArtwork = !args.flags.contains("--no-artwork")
         options.readsBack = !args.flags.contains("--no-read-back")

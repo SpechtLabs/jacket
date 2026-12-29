@@ -171,6 +171,18 @@ public final class PodLock: Sendable {
     public func release() { close(fd) }
 }
 
+extension WriteAccess {
+    /// The gate, for a program that's about to use the iPod. If a power cut stopped a replacement of the database, it's
+    /// finished here, but only if nothing else has the iPod to itself. Otherwise that stays for the next time.
+    public static func checking(_ pod: Pod, lockingIn workFolder: URL) throws -> WriteAccess {
+        do { return try checking(pod) } catch GateError.unfinishedReplacement {
+            guard let guid = pod.guid, let lock = try? PodLock(guid, folder: workFolder) else { throw GateError.unfinishedReplacement }
+            defer { lock.release() }
+            return try checking(pod, finishing: true)
+        }
+    }
+}
+
 /// Keeps the Mac awake.
 private final class WakeAssertion {
     private var id = IOPMAssertionID(0)

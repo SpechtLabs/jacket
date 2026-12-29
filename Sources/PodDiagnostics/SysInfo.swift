@@ -68,7 +68,8 @@ public enum SysInfoPages {
             let part: Data
             do { part = try page(n) } catch {
                 // What came before may still be worth something.
-                if let partial = SysInfo(parsing: all) { return SysInfo(values: partial.values, isCutOff: true) }
+                // It may even be all of it: after an answer that fills its last piece, an iPod can refuse to give more.
+                if let sofar = SysInfo(parsing: all) { return sofar }
                 throw error
             }
             all += part

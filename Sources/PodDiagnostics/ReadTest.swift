@@ -69,6 +69,9 @@ public struct ReadTestResult: Sendable, Codable, Hashable {
     /// Bytes per second, over all reads and in the middle.
     public var averageSpeed = 0.0, medianSpeed = 0.0
     public var unreadable: [Unreadable] = []
+    /// Errors right before the iPod went away or stopped answering. A pulled cable gives the same ones, so they aren't
+    /// counted as ``unreadable``.
+    public var uncertainErrors = 0
     /// Files that ended before their size says.
     public var short: [String] = []
     public var slow: [Spot] = []
@@ -137,6 +140,8 @@ public final class ReadTest: DiskTest, @unchecked Sendable {
     private var speeds = SpeedHistogram()
     private var candidates: [(chunk: ReadPlan.Chunk, seconds: Double)] = []
     private var began: UInt64 = 0
+    /// How many errors there were when something could last be read.
+    private var errorsBeforeLastRead = 0
 
     /// `giveUp`: seconds after which a hanging read ends the test.
     public init(_ plan: ReadPlan, reader: any DiskReader, giveUp: Double = 120, counters: @escaping @Sendable () -> DiskRegistry.Counters? = { nil }) {
@@ -184,6 +189,7 @@ public final class ReadTest: DiskTest, @unchecked Sendable {
         return lock.withLock {
             isOver = true
             if isCancelled, result.ending == .complete, result.bytesRead < result.bytesPlanned { result.ending = .cancelled }
+            if result.ending == .disconnected || result.ending == .noAnswer { dropLastErrors() }
             summarise()
             result.seconds = Self.seconds(since: began)
             if let before, let after { result.counters = after.since(before) }
@@ -204,6 +210,18 @@ public final class ReadTest: DiskTest, @unchecked Sendable {
             return ReadProgress(result: result, elapsed: elapsed, remaining: isRepeating ? nil : remaining, file: file, waiting: opStarted.map { Self.seconds(since: $0) } ?? 0, isRepeating: isRepeating, fraction: min(fraction, 1))
         }
     }
+
+    /// A cable that comes off gives errors before macOS notices that the disk is gone. So neither the errors since the last
+    /// successful read nor those in the file read last say anything about the disk.
+    private func dropLastErrors() {
+        let all = result.unreadable
+        result.unreadable = all.prefix(errorsBeforeLastRead).filter { isRepeating || $0.path != file }
+        result.uncertainErrors = all.count - result.unreadable.count
+        for i in result.bins.indices { result.bins[i].failures = 0 }
+        for u in result.unreadable { result.bins[bin(u.place)].failures += 1 }
+    }
+
+    private func bin(_ place: Double) -> Int { min(Int(place * Double(Self.binCount)), Self.binCount - 1) }
 
     private func summarise() {
         let bytes = result.bins.reduce(0) { $0 + $1.bytes }, seconds = result.bins.reduce(0) { $0 + $1.seconds }
@@ -254,7 +272,7 @@ public final class ReadTest: DiskTest, @unchecked Sendable {
                 touched.insert(c.file)
                 lock.withLock {
                     guard !isOver else { return }
-                    let bin = min(Int(plan.place(c) * Double(Self.binCount)), Self.binCount - 1)
+                    let bin = bin(plan.place(c))
                     result.bins[bin].bytes += Int64(bytes); result.bins[bin].seconds += seconds; result.bins[bin].slowest = max(result.bins[bin].slowest, seconds)
                     result.bytesRead += Int64(bytes); result.filesTouched = touched.count
                     // Short pieces at the end of a file say little about speed.
@@ -289,7 +307,7 @@ public final class ReadTest: DiskTest, @unchecked Sendable {
             guard !isOver else { return }
             if error.isDeviceGone { result.ending = .disconnected; return }
             result.unreadable.append(.init(path: plan.files[c.file].path, offset: c.offset, place: plan.place(c), reason: error.text))
-            result.bins[min(Int(plan.place(c) * Double(Self.binCount)), Self.binCount - 1)].failures += 1
+            result.bins[bin(plan.place(c))].failures += 1
         }
     }
 
@@ -302,7 +320,10 @@ public final class ReadTest: DiskTest, @unchecked Sendable {
                 opStarted = nil
             }
         }
-        return try body()
+        let out = try body()
+        // Opening a file proves nothing: macOS may still know it from before.
+        if T.self != Void.self { lock.withLock { errorsBeforeLastRead = result.unreadable.count } }
+        return out
     }
 
     private func note(stall seconds: Double) {

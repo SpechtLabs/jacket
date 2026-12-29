@@ -154,6 +154,22 @@ import TestSupport
         #expect(try cli("--read-test", "thorough").status == 1)
     }
 
+    /// `verify` says that a save was cut off, and leaves it alone.
+    @Test func aCutOffSaveIsFinishedBySyncAndNotByVerify() throws {
+        let s = Scratch(), pod = try FakePod.make(at: s.folder("ipod")), waiting = pod.layout.database.appendingPathExtension("jacket-tmp")
+        try FileManager.default.moveItem(at: pod.layout.database, to: waiting)
+        let r = try run(Self.cli.path, ["verify", pod.layout.volume.path, "--home", s.url.appending(path: "home").path], allowFailure: true)
+        #expect(r.status == 1); #expect(r.output.contains("cut off"))
+        #expect(FileManager.default.fileExists(atPath: waiting.path)); #expect(!FileManager.default.fileExists(atPath: pod.layout.database.path))
+        // The next sync does, but not while something else has the iPod.
+        let home = s.url.appending(path: "home"), sync = ["sync", pod.layout.volume.path, s.folder("library").path, "--home", home.path]
+        let lock = try PodLock(Sample.guid, folder: home.appending(path: "Work"))
+        #expect(try run(Self.cli.path, sync, allowFailure: true).status == 1); #expect(FileManager.default.fileExists(atPath: waiting.path))
+        lock.release()
+        let done = try run(Self.cli.path, sync, allowFailure: true)
+        #expect(done.status == 0, "\(done.output)"); #expect(!FileManager.default.fileExists(atPath: waiting.path)); #expect(FileManager.default.fileExists(atPath: pod.layout.database.path))
+    }
+
     @Test func notWhileSyncing() throws {
         let s = Scratch(), volume = s.folder("ipod"), home = s.url.appending(path: "home")
         try FakePod.make(at: volume)

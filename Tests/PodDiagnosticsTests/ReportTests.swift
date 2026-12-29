@@ -52,7 +52,7 @@ enum SampleFacts {
 
     @Test func firmware() {
         #expect(finding("identity.firmware")?.state == .fine)
-        #expect(finding("identity.firmware") { $0.sysInfo = .found(SampleInfo.info(version: "2.0.3")) }?.state == .look)
+        #expect(finding("identity.firmware") { $0.sysInfo = .found(SampleInfo.info(version: "2.0.3")) }?.state == .fact); #expect(finding("identity.firmware") { $0.sysInfo = .found(SampleInfo.info(version: "2.0.3")) }!.meaning.contains("Never choose Restore"))
         #expect(finding("identity.firmware") { $0.sysInfo = .found(SampleInfo.info(version: "2.0.4", family: 38)) }?.meaning.contains("2.0.5 is the newest") == true)
         #expect(finding("identity.firmware") { $0.sysInfo = .found(SampleInfo.info(version: "1.1.2", family: 24)) }?.state == .fine)
         // Hardware nobody knows: no verdict.
@@ -104,6 +104,7 @@ enum SampleFacts {
         #expect(finding("disk.size", size: 120_034_123_776)?.state == .look, "A 160 GB model with a 120 GB disk")
         #expect(finding("disk.kind")?.state == .notChecked)
         #expect(finding("disk.kind") { $0.readTest = SampleFacts.result { $0.jumps!.median = 0.001 } }?.value == "looks like flash memory")
+        #expect(finding("disk.kind") { $0.readTest = SampleFacts.result { $0.jumps!.median = 0.001; $0.musicBytes = 900_000_000 } }?.state == .notAvailable)
         #expect(finding("disk.kind") { $0.readTest = SampleFacts.result { _ in } }?.value == "looks like a hard disk"); #expect(finding("disk.kind") { $0.readTest = SampleFacts.result { $0.jumps!.median = 0.005 } }?.value == "can't be told")
     }
 
@@ -115,6 +116,9 @@ enum SampleFacts {
             $0.ending = .noAnswer; $0.stalls = 1; $0.longestStall = 120
         } })
         #expect(bad["disk.unreadable"]?.value == "2 files"); #expect(bad["disk.unreadable"]?.details.count == 2); #expect(bad["disk.read"]?.state == .problem); #expect(bad["disk.stalls"]?.state == .problem)
+        #expect(bad["disk.unreadable"]!.meaning.contains("another cable and port")); #expect(!bad["disk.unreadable"]!.meaning.contains("replace"))
+        let pulled = Report(SampleFacts.make { $0.readTest = SampleFacts.result { $0.ending = .disconnected; $0.uncertainErrors = 3 } })
+        #expect(pulled["disk.unreadable"]?.value == "none"); #expect(pulled["disk.read"]!.meaning.contains("go to sleep")); #expect(pulled["disk.read"]!.meaning.contains("another cable and port")); #expect(pulled["disk.read"]!.meaning.contains("3 errors"))
         // Faster than the cable: that was the Mac's memory, so there's no speed.
         #expect(finding("disk.speed") { $0.readTest = SampleFacts.result { $0.medianSpeed = 900e6 } }?.state == .notAvailable); #expect(finding("disk.speed") { $0.readTest = SampleFacts.result { $0.averageSpeed = 4e6 } }?.state == .look)
     }
@@ -127,11 +131,14 @@ enum SampleFacts {
         let same = smart("smart.reallocs", Reading(date: first, reallocs: 3), Reading(date: second, reallocs: 3))!, grown = smart("smart.reallocs", Reading(date: first, reallocs: 3), Reading(date: second, reallocs: 4))!
         #expect(same.state == .look); #expect(same.meaning.contains("Unchanged")); #expect(grown.state == .problem); #expect(grown.meaning.contains("1 more"))
         #expect(smart("smart.pending", nil, Reading(date: second, pending: 2))?.state == .look); #expect(smart("smart.pending", Reading(date: first, pending: 2), Reading(date: second, pending: 9))?.state == .problem)
+        // Two readings on the same day show no growth, and the advice is a plan, not an order.
+        #expect(smart("smart.reallocs", Reading(date: second.addingTimeInterval(-3600), reallocs: 3), Reading(date: second, reallocs: 4))?.state == .look)
+        #expect(grown.meaning.contains("plan to replace")); #expect(grown.basis!.contains("own judgement"))
         // Ages and counts are never judged.
         for id in ["smart.hours", "smart.starts", "smart.retracts"] { #expect(smart(id, nil, Reading(date: second, retracts: 9999, hours: 99999, startStops: 999_999))?.state == .fact) }
         // A reading of the battery alone doesn't hide the disk's values.
         #expect(smart("smart.reallocs", Reading(date: first, reallocs: 3), Reading(date: second, millivolts: 4000))?.value == "3")
-        #expect(smart("battery.voltage", nil, Reading(date: second, millivolts: 4000))?.state == .fact); #expect(smart("battery.voltage", nil, Reading(date: second, millivolts: 3000))?.state == .problem)
+        #expect(smart("battery.voltage", nil, Reading(date: second, millivolts: 4000))?.state == .fact); #expect(smart("battery.voltage", nil, Reading(date: second, millivolts: 3000))?.state == .look)
         #expect(smart("battery.runtime", nil, Reading(date: second, hoursPlayed: 18))!.meaning.contains("50 percent")); #expect(smart("battery.runtime", nil, Reading(date: second, hoursPlayed: 30))?.state == .fine)
     }
 

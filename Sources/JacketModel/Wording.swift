@@ -177,6 +177,7 @@ public enum Wording {
         case GateError.readOnlyVolume: "Its disk can only be read. It may be formatted for a system this Mac can't write to, or need repair in Disk Utility."
         case GateError.signatureMismatch: "The signature of its music database doesn't belong to this iPod, so jacket can't be sure its own would be accepted."
         case GateError.notReproducible(let at): "Its music database holds something jacket doesn't know (at byte \(at)) and might damage."
+        case GateError.unfinishedReplacement: "A save was cut off right before its end. Something else is using the iPod now; jacket finishes the save when that's over."
         case GateError.notEmpty: "There is music on it already."
         case GateError.changedSinceCheck: "It changed since jacket looked at it. Unplug it, plug it in and try again."
         case BackupError.copyDiffers, BackupError.damaged: "Its music database couldn't be backed up without errors, so nothing was changed."

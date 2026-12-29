@@ -93,6 +93,17 @@ enum SampleInfo {
         #expect(throws: SysInfoFailure.self) { try SysInfoPages.collect { _ in Data(repeating: 0x41, count: SysInfoPages.pageSize) } }
     }
 
+    /// An answer that fills its last piece looks unfinished, and the iPod may refuse to give more.
+    @Test func anAnswerThatFillsItsLastPiece() throws {
+        for pages in 1...3 {
+            var text = SampleInfo.text()
+            text = text.replacing("</plist>", with: "<!--" + String(repeating: "x", count: pages * SysInfoPages.pageSize - text.utf8.count - 7) + "--></plist>")
+            let all = Data(text.utf8)
+            try #require(all.count == pages * SysInfoPages.pageSize)
+            for info in [try SysInfoPages.collect(serve(all)), try SysInfoPages.collect(serve(all, failAt: pages))] { #expect(!info.isCutOff); #expect(info["SerialNumber"] == "8K0230ZZ9ZU") }
+        }
+    }
+
     @Test func plainTextFile() {
         let t = parseSysInfoText("BoardHwName: iPod X\r\nvisibleBuildID: 0x02058000 (2.0.5)\n\nnonsense\npszSerialNumber:\n")
         #expect(t["BoardHwName"] == "iPod X"); #expect(t["visibleBuildID"] == "0x02058000 (2.0.5)"); #expect(t["pszSerialNumber"] == ""); #expect(t.count == 3)

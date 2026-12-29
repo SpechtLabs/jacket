@@ -6,7 +6,7 @@ createTime: 2026/12/29 12:00:00
 permalink: /guides/diagnose/
 ---
 
-An iPod classic has a real hard disk in it, and even the last model came out in 2009. Before you trust a second-hand one with your music, have a look at it. **Diagnostics** in the sidebar does that. It only reads, so you can use it on an iPod you haven't decided about yet, and without a library. There's one exception, and it belongs to the app rather than to this page: if an earlier sync by jacket was cut off right at its end, jacket finishes saving that database when you connect the iPod.
+An iPod classic has a real hard disk in it, and even the last model came out in 2009. Before you trust a second-hand one with your music, have a look at it. **Diagnostics** in the sidebar does that. It only reads, so you can use it on an iPod you haven't decided about yet, and without a library. It sends the iPod a request only when you open this page, never when you plug it in. There's one exception to reading only, and it belongs to the app rather than to this page: if an earlier sync by jacket was cut off right at its end, jacket finishes saving that database when you connect the iPod.
 
 ![Diagnostics of a worn iPod: problems first, each with what it means and where the value comes from](/images/diagnostics-light.png)
 
@@ -38,7 +38,7 @@ Press **Quick Test**. For about a minute, jacket reads samples from all over the
 
 ![The read speed over the disk, with a slow place and two unreadable files](/images/read-test-dark.png)
 
-A hard disk gets slower towards its end, so a gentle slope is normal. A column much shorter than its neighbours isn't. Gaps are free space or places the test skipped. A file the disk can't read is always a problem.
+A hard disk gets slower towards its end, so a gentle slope is normal. A column much shorter than its neighbours isn't. Gaps are free space or places the test skipped. A file the disk can't read is always a problem. If the iPod goes away or stops answering during the test, repeat the test with another cable and port before you decide anything.
 
 The quick test can show that a disk is bad. Only **Full Test** shows that every song can be read. It takes as long as reading all the music takes; after a quick test, jacket tells you how long that is on your iPod.
 
@@ -53,7 +53,7 @@ The disk counts its own faults. It doesn't pass them on over USB, but the iPod c
 1. Eject the iPod and unplug it. Switch off Hold.
 2. Hold <kbd>Menu</kbd> and the centre button for about six seconds, until the Apple logo appears.
 3. Let go of <kbd>Menu</kbd> at once and hold the centre button and <kbd>Previous</kbd> until the diagnostic screen appears. If the iPod starts normally, try again. It often takes a few attempts.
-4. Press <kbd>Menu</kbd> for **Manual Test**. <kbd>Previous</kbd> and <kbd>Next</kbd> move through the lists, the centre button opens an entry, and <kbd>Menu</kbd> goes back.
+4. The first screen asks for **Manual Test** or **Auto Test**. Press <kbd>Menu</kbd> for **Manual Test**. Don't press <kbd>Previous</kbd> here, because it starts all tests one after the other. In the lists that follow, <kbd>Previous</kbd> and <kbd>Next</kbd> move up and down, the centre button opens an entry, and <kbd>Menu</kbd> goes back.
 5. Open **IO**, then **HardDrive**, then **HDSMARTData**, and take a photo.
 6. Hold <kbd>Menu</kbd> and the centre button to restart the iPod.
 
@@ -65,11 +65,11 @@ In jacket, press **Read Them Off the iPod…** and type the numbers in.
 
 | Value | What it says |
 | ----- | ------------ |
-| Reallocs | Bad sectors the disk has replaced. Up to 10, watch it. Above 10, or if it grows, replace the disk |
+| Reallocs | Bad sectors the disk has replaced. Up to 10, watch it. Above 10, or if it grew over a few days or more, plan to replace the disk |
 | Pending Sectors | Sectors it had trouble reading. Run the full test to find the songs |
 | Retracts, PowerOn Hours, Start/Stops | How much the iPod was used. jacket doesn't judge them, because nobody has published a limit |
 
-The 10 is a rule of thumb of [MRG Studio](https://mrgstudio.com), who repair iPods. [Google's study of 2007](https://research.google/pubs/failure-trends-in-a-large-disk-drive-population/) found that a drive was 14 times as likely to fail within 60 days after its first reallocated sector, but those were large drives in servers.
+That growth counts is jacket's own rule. The 10 is a rule of thumb of [MRG Studio](https://mrgstudio.com), who repair iPods. [Google's study of 2007](https://research.google/pubs/failure-trends-in-a-large-disk-drive-population/) found that a drive was 14 times as likely to fail within 60 days after its first reallocated sector, but those were large drives in servers.
 
 jacket keeps the numbers with their date. Do it again in a few weeks: a number that grows says more than any single one.
 

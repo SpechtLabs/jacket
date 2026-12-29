@@ -10,6 +10,8 @@ public enum GateError: Error, Equatable, Sendable {
     case readOnlyVolume
     /// There's no database. An empty iPod has to be set up on purpose, see ``WriteAccess/initializing(_:named:)``.
     case noDatabase
+    /// The power went while the database was being replaced. The new one is complete and only needs its name.
+    case unfinishedReplacement
     case unreadableDatabase(String)
     /// The database is signed in a way only other models use.
     case unsupportedSignature(Int)
@@ -33,16 +35,18 @@ public struct WriteAccess: Sendable {
     private init(pod: Pod, guid: FireWireGUID, databaseHash: String) { self.pod = pod; self.guid = guid; self.databaseHash = databaseHash }
 
     /// The gate. Signs the iPod's own database in memory with the GUID found and compares; also makes sure that
-    /// reading and writing the database loses nothing. Changes nothing on the iPod, except that it finishes a
-    /// replacement which a power cut stopped halfway.
-    public static func checking(_ pod: Pod) throws -> WriteAccess {
-        let (guid, bytes) = try check(pod)
+    /// reading and writing the database loses nothing. Changes nothing on the iPod.
+    ///
+    /// With `finishing` it first finishes a replacement which a power cut stopped halfway. That's a change, so only pass it
+    /// while holding the iPod's lock; `checking(_:lockingIn:)` in PodSync does.
+    public static func checking(_ pod: Pod, finishing: Bool = false) throws -> WriteAccess {
+        let (guid, bytes) = try check(pod, finishing: finishing)
         return WriteAccess(pod: pod, guid: guid, databaseHash: DurableFiles.sha256(bytes))
     }
 
-    private static func check(_ pod: Pod) throws -> (FireWireGUID, [UInt8]) {
+    private static func check(_ pod: Pod, finishing: Bool = false) throws -> (FireWireGUID, [UInt8]) {
         let guid = try checkDevice(pod)
-        if !FileManager.default.fileExists(atPath: pod.layout.database.path) { try finishReplacement(pod, guid) }
+        if !FileManager.default.fileExists(atPath: pod.layout.database.path) { try finishReplacement(pod, guid, isAllowed: finishing) }
         let bytes = try DurableFiles.contents(pod.layout.database)
         do {
             var database = try MusicDatabase(parsing: bytes)
@@ -59,10 +63,11 @@ public struct WriteAccess: Sendable {
 
     /// FAT has no atomic rename. If the power goes in between, the old database is gone and the new one, complete and
     /// flushed, still has its temporary name.
-    private static func finishReplacement(_ pod: Pod, _ guid: FireWireGUID) throws {
+    private static func finishReplacement(_ pod: Pod, _ guid: FireWireGUID, isAllowed: Bool) throws {
         let database = pod.layout.database, waiting = database.appendingPathExtension("jacket-tmp")
         guard let bytes = try? DurableFiles.contents(waiting), (try? MusicDatabase(parsing: bytes)) != nil,
               (try? Hash58.verify(bytes, guid: guid)) == true else { throw GateError.noDatabase }
+        guard isAllowed else { throw GateError.unfinishedReplacement }
         guard rename(waiting.path, database.path) == 0 else { throw FileError("rename", database.path) }
         try DurableFiles.flushDrive(database.deletingLastPathComponent())
     }

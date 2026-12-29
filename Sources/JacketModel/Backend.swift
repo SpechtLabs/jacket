@@ -122,7 +122,7 @@ public struct LiveBackend: Backend {
         var out = ConnectedPod(id: pod.id, name: pod.volumeName, volume: pod.layout.volume, state: nil, model: pod.model, finderMaySync: pod.usb != nil)
         // The gate comes first: it may finish a replacement of the database that a power cut stopped.
         var refusal: (any Error)?
-        do { _ = try WriteAccess.checking(pod) } catch { refusal = error }
+        do { _ = try WriteAccess.checking(pod, lockingIn: workFolder) } catch { refusal = error }
         // Whether a model is supported is for the gate alone to say. Other iPods are only named.
         if case GateError.unsupportedModel? = refusal { out.problem = .unsupported; out.finderMaySync = false; return .pod(out) }
         if FileManager.default.fileExists(atPath: pod.layout.database.path) {
@@ -135,6 +135,7 @@ public struct LiveBackend: Backend {
         case nil: if out.state == nil { out.problem = .unreadable }
         case GateError.noDatabase?: out.problem = pod.isBlank ? .blank : .needsSetup
         case GateError.unreadableDatabase?: out.problem = .unreadable
+        case let error as GateError where error == .unfinishedReplacement: out.problem = .refused(Wording.gate(error))
         case let error?: out.problem = out.state == nil ? .unreadable : .refused(Wording.gate(error))
         }
         return .pod(out)
@@ -156,7 +157,7 @@ public struct LiveBackend: Backend {
     }
 
     public func sync(_ plan: SyncPlan, library: Library, pod expected: ConnectedPod, control: SyncControl, onEvent: @escaping @Sendable (SyncEvent) -> Void) async throws -> SyncReport {
-        let access = try await Self.blocking { try WriteAccess.checking(pod(expected)) }
+        let access = try await Self.blocking { try WriteAccess.checking(pod(expected), lockingIn: workFolder) }
         return try await engine.run(plan, library: library, access: access, control: control, onEvent: onEvent)
     }
 
@@ -170,7 +171,7 @@ public struct LiveBackend: Backend {
     }
 
     public func forget(_ expected: ConnectedPod) async throws {
-        let access = try await Self.blocking { try WriteAccess.checking(pod(expected)) }
+        let access = try await Self.blocking { try WriteAccess.checking(pod(expected), lockingIn: workFolder) }
         try await engine.forget(access)
     }
 

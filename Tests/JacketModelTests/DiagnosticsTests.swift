@@ -116,6 +116,20 @@ import Testing
         #expect(later.podFinish == .init(.black)); #expect(asked.count == 1)
     }
 
+    /// Finishing a save that a power cut stopped is a write, so it waits until nothing else has the iPod.
+    @Test func aCutOffSaveIsFinishedOnlyWithTheLock() async throws {
+        let s = Scratch(), volume = s.folder("pod"), home = s.folder("home")
+        let pod = try FakePod.make(at: volume), database = pod.layout.database, waiting = database.appendingPathExtension("jacket-tmp"), good = try Data(contentsOf: database)
+        try FileManager.default.moveItem(at: database, to: waiting)
+        let before = content(volume), backend = LiveBackend(home: home, onlyVolume: volume), lock = try PodLock(pod.guid!, folder: home.appending(path: "Work"))
+        guard case .pod(let busy) = await backend.currentDevice() else { Issue.record("not found"); return }
+        #expect(content(volume) == before)
+        if case .refused(let why)? = busy.problem { #expect(why.contains("cut off")) } else { Issue.record("\(String(describing: busy.problem))") }
+        lock.release()
+        guard case .pod(let free) = await backend.currentDevice() else { Issue.record("not found"); return }
+        #expect(free.problem == nil); #expect(free.state != nil); #expect(try Data(contentsOf: database) == good); #expect(!FileManager.default.fileExists(atPath: waiting.path))
+    }
+
     /// A sync can't start while the iPod is being asked and read.
     @Test func gatheringHoldsTheLock() async throws {
         let s = Scratch(), volume = s.folder("pod"), home = s.folder("home"), gate = DispatchSemaphore(value: 0), asked = Requests()

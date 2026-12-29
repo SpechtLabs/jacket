@@ -39,6 +39,8 @@ public struct ReadPlan: Sendable, Hashable {
 
     static let step = 1 << 20
     static let sampleSize = 4 << 20
+    /// With less music than this, the places are too close together to tell a hard disk by the time it needs between them.
+    static let enoughToTell: Int64 = 1_000_000_000
 
     /// `diskSize` is only used with files that know their position.
     public init(_ kind: Kind, files list: [TestFile], diskSize: Int64?, seconds: Double = 60, samples: Int = 512, jumps jumpCount: Int = 100) {
