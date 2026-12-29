@@ -64,8 +64,11 @@ extension Report {
             let open = m.source == .usb || m.source == .none
             out.append(.init("identity.model", "Model", m.name, .fact, source: how, open ? "More can't be told: the USB product number is the same for several models." : "As it was sold. A changed disk or front doesn't show here."))
         }
-        if m.family != .classic, m.family != .unknown {
-            out.append(.init("identity.sync", "Syncing with jacket", "not possible", .fact, source: "jacket's check before writing", "jacket only syncs the iPod classic. It never writes to this one, but it can read what follows. The guides and limits here were made for the classic."))
+        if m.generation != .unknown {
+            let gate = "jacket's check before writing", limits = "The guides and limits here were made for the classic."
+            if let c = m.generation.capabilities {
+                if c.isExperimental { out.append(.init("identity.sync", "Syncing with jacket", "experimental", .fact, source: gate, "Nobody has tried jacket on a real iPod of this model yet, only on disk images. It asks you before the first sync. \(limits)")) }
+            } else { out.append(.init("identity.sync", "Syncing with jacket", "not possible", .fact, source: gate, "\(m.generation.refusal) It can still read what follows. \(limits)")) }
         }
         if let c = m.colour { out.append(.init("identity.colour", "Colour", c.name, .fact, source: how, "The colour it was sold in.")) }
         else if m.generation != .unknown { out.append(.init("identity.colour", "Colour", nil, .notAvailable, source: how, "Only the order number and the end of the serial number give it away, and they're missing or say different things. You can pick it on the iPod's page.")) }
@@ -83,13 +86,14 @@ extension Report {
         } else {
             out.append(.init("identity.serial", "Serial number", nil, .notAvailable, source: source, "\(why) It's engraved on the back.\(about.isEmpty ? "" : about + " it, too.")"))
         }
+        let isSigned = m.generation.capabilities?.signature != PodCapabilities.Signature.none
         if let g = f.guid {
-            out.append(.init("identity.guid", "FireWire GUID", g, .fact, source: f.registry?.usb != nil ? "\(Origin.registry), USB serial number" : "\(Origin.stored) or SysInfo", "The number the music database is signed for.", isPrivate: true))
+            out.append(.init("identity.guid", "FireWire GUID", g, .fact, source: f.registry?.usb != nil ? "\(Origin.registry), USB serial number" : "\(Origin.stored) or SysInfo", isSigned ? "The number the music database is signed for." : "The number by which jacket tells this iPod from others.", isPrivate: true))
             let stored = (f.storedSysInfo?["FireWireGUID"] ?? f.sysInfoText["FirewireGuid"])?.uppercased().replacingOccurrences(of: "0X", with: "")
             if f.registry?.usb != nil, let stored, stored != g.uppercased() {
                 out.append(.init("identity.guid.stored", "GUID on the disk", "belongs to another iPod", .look, source: "\(Origin.stored) or SysInfo", "The disk, or its contents, come from a different iPod. jacket uses the number of the device, so that does no harm."))
             }
-        } else { out.append(.init("identity.guid", "FireWire GUID", nil, .notAvailable, source: Origin.registry, "Without it jacket can't sign a music database. Plug the iPod in directly, without a hub.")) }
+        } else { out.append(.init("identity.guid", "FireWire GUID", nil, .notAvailable, source: Origin.registry, "Without it jacket can't \(isSigned ? "sign a music database" : "write to the iPod"). Plug the iPod in directly, without a hub.")) }
 
         let version = f.info?["VisibleBuildID"] ?? f.sysInfoText["visibleBuildID"].flatMap { v in v.firstIndex(of: "(").map { String(v[v.index(after: $0)...].prefix { $0 != ")" }) } }
         let last = m.family == .classic || m.family == .unknown ? " The last ones for the classic were 1.1.2 (2007), 2.0.1 (2008), and 2.0.4 or 2.0.5 (2009)." : ""
@@ -115,7 +119,7 @@ extension Report {
             out.append(.init("identity.memory", "Memory", "\(ram) MB", .fact, source: source, f.info?.number("MaxTracks").map { "The firmware says it takes up to \(Format.number($0)) songs." } ?? "What the firmware has to work with."))
         }
         if let live = f.sysInfo.value {
-            if live.flag("CorruptDataPartition") == true { out.append(.init("identity.partition", "The iPod's own check", "says its data partition is damaged", .problem, source: Origin.live, "Copy what you need off the iPod, then check the disk. A restore in Finder makes a new partition and erases everything.")) }
+            if live.flag("CorruptDataPartition") == true { out.append(.init("identity.partition", "The iPod's own check", "says its data partition is damaged", .problem, source: Origin.live, "Copy what you need off the iPod, then check the disk.")) }
             else if live.flag("CorruptDataPartition") == false { out.append(.init("identity.partition", "The iPod's own check", "data partition is in order", .fine, source: Origin.live, "The firmware sets a flag when it can't use its data partition. It isn't set.")) }
             if live.flag("ForcedDiskMode") == true { out.append(.init("identity.diskmode", "Disk mode", "forced", .fact, source: Origin.live, "Somebody started the iPod in disk mode. Menu and the centre button restart it.")) }
             if live.isCutOff { out.append(.init("identity.cutoff", "The iPod's answer", "ended early", .look, source: Origin.live, "Some values may be missing above. Another cable or port may help.")) }
@@ -345,6 +349,7 @@ extension Report {
         var out: [Finding] = []
         switch m.signature {
         case .valid: out.append(.init("music.signature", "Signature", "valid", .fine, source: Origin.database, "The database is signed for this iPod, so the iPod accepts it."))
+        case .notNeeded: out.append(.init("music.signature", "Signature", "not needed", .fine, source: Origin.database, "This model doesn't check for one."))
         case .wrong: out.append(.init("music.signature", "Signature", "doesn't match", .problem, source: Origin.database, "The database was signed for another iPod, or was changed afterwards. The iPod shows no music with it. jacket won't write to it."))
         case .unchecked(let why): out.append(.init("music.signature", "Signature", nil, .notAvailable, source: Origin.database, "It can't be checked, because \(why)."))
         }

@@ -106,6 +106,11 @@ public struct MusicDatabase: Sendable, Equatable {
 
     public var version: UInt32 { header.u32(0x10) }
     public var signatureScheme: Int { Int(header.u16(0x30)) }
+    /// How a database says it's signed; 0 is not at all.
+    public static func signatureScheme(of database: [UInt8]) throws -> Int {
+        guard database.starts(with: Array("mhbd".utf8)), database.count >= 0x68 else { throw PodDBError.truncated(at: 0) }
+        return Int(database.u16(0x30))
+    }
     public var persistentID: UInt64 { header.u64(0x18) }
     /// Section types in file order.
     public var sectionKinds: [UInt32] { sections.map(\.kind) }
@@ -141,6 +146,28 @@ public struct MusicDatabase: Sendable, Equatable {
             tracks.append(t)
         }
         if !new.isEmpty { isStale = true }
+    }
+
+    /// Brings the short track records of old desktop software to the length written today. Without it there's no place
+    /// for album and artist ids, and the album menu would mix up its songs.
+    public mutating func lengthenRecords() {
+        let length = max(tracks.map(\.header.count).max() ?? 0, Track.newHeaderLength)
+        guard tracks.contains(where: { $0.header.count < Track.newHeaderLength }) else { return }
+        for i in tracks.indices where tracks[i].header.count < length {
+            let had = tracks[i].header.count
+            tracks[i].padHeader(to: length)
+            if had <= 0x124 { tracks[i].header.set64(header.u64(0x24), at: 0x124) }
+        }
+        if version < 0x30 { header.set32(0x30, at: 0x10) }
+        isStale = true
+    }
+
+    /// Fills in the picture of tracks that have one but don't say which. Old records have no place for it.
+    /// `images` are picture ids by the persistent id of their track.
+    public mutating func linkArtwork(_ images: [UInt64: UInt32]) {
+        for i in tracks.indices where tracks[i].hasArtwork && tracks[i].artworkID == 0 {
+            if let image = images[tracks[i].persistentID] { tracks[i].header.set32(image, at: 0x160); isStale = true }
+        }
     }
 
     public mutating func removeTracks(persistentIDs: Set<UInt64>) {

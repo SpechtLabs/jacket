@@ -120,13 +120,13 @@ public struct BackupStore: Sendable {
     @discardableResult
     public func restore(_ backup: Backup, to pod: Pod, step: StepHook = { _ in }) throws -> [String] {
         guard let guid = pod.guid, guid == backup.guid else { throw BackupError.otherDevice }
-        if let usb = pod.usb, !usb.isClassic { throw GateError.unsupportedModel }
+        let signature = try pod.supportedCapabilities.signature
         try verify(backup)
         let source = location(of: backup).appending(path: "files"), layout = pod.layout
         let databasePath = "iPod_Control/iTunes/iTunesDB"
         guard backup.files.contains(where: { $0.path == databasePath }) else { throw BackupError.noDatabase }
         let bytes = try DurableFiles.contents(source.appending(path: databasePath))
-        guard try Hash58.verify(bytes, guid: guid) else { throw GateError.signatureMismatch }
+        guard try signature.isValid(on: bytes, for: guid) else { throw GateError.signatureMismatch }
         let database = try MusicDatabase(parsing: bytes)
 
         // Play counts and On-The-Go lists refer to track positions of the database that goes away.

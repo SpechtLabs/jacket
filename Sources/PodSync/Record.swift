@@ -123,6 +123,10 @@ public struct PodState: Sendable, Codable, Hashable {
 
     public var jacketTracks: [PodTrack] { tracks.filter { $0.record != nil } }
     public var otherTracks: [PodTrack] { tracks.filter { $0.record == nil } }
+    /// jacket's support for this model was never tried on a device.
+    public var isExperimental: Bool { model?.generation.capabilities?.isExperimental ?? false }
+    /// The person has to agree before the first sync with such a model.
+    public var needsConsent: Bool { isExperimental && lastSync == nil && !tracks.contains { $0.record != nil } }
 
     public init(guid: FireWireGUID?, name: String, modelName: String, capacity: Int64, freeSpace: Int64, tracks: [PodTrack], libraryRoot: String? = nil,
                 lastSync: Date? = nil, interruption: Interruption? = nil, databaseHash: String = "", readAt: Date = .now, model: PodModel? = nil) {

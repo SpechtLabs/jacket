@@ -316,6 +316,8 @@ public enum LibraryState: Sendable, Equatable {
     public var isErasing: Bool { startFresh && connectedPod != nil }
     /// Whether the person still has to say that the Finder doesn't sync this iPod.
     public var needsFinderCheck: Bool { _ = answers; return connectedPod.map { $0.finderMaySync && !preferences.finderChecked.contains($0.id) } ?? false }
+    /// Whether the person still has to agree to a first sync with a model that jacket was never tried on.
+    public var needsConsent: Bool { _ = answers; return connectedPod.map { $0.state?.needsConsent == true && !preferences.experimentalAccepted.contains($0.id) } ?? false }
     /// jacket hasn't written music to this iPod yet, and the first sync would be a long one.
     private var shouldStartSmall: Bool {
         _ = answers
@@ -466,6 +468,7 @@ public enum LibraryState: Sendable, Equatable {
         guard let plan else { return off("Sync", "Your library isn't available") }
         if plan.isEmpty { return off("Up to date", "The iPod matches your selection") }
         if plan.space.isTooMuch { return off("Sync", "\(Wording.size(-plan.space.freeAfter)) too much. Untick something first.") }
+        if needsConsent { return off("Sync", "First decide whether to try jacket with this model") }
         if needsFinderCheck { return off("Sync", "First make sure that the Finder doesn't sync this iPod") }
         return Self.button(for: plan)
     }
@@ -510,7 +513,8 @@ public enum LibraryState: Sendable, Equatable {
     public func stop() { control?.stopAfterCurrentTrack(); running?.isStopping = true }
 
     public func sync() {
-        guard syncButton.isEnabled, syncButton.role == .sync, let plan, let library, let pod = connectedPod else { return }
+        guard syncButton.isEnabled, syncButton.role == .sync, let plan, let library, var pod = connectedPod else { return }
+        pod.acceptsExperimental = preferences.experimentalAccepted.contains(pod.id)
         let control = SyncControl(), backend = backend
         self.control = control
         runningRows = changeRows
@@ -521,11 +525,12 @@ public enum LibraryState: Sendable, Equatable {
         if screen != .pod { screen = .changes }
         currentTrack = nil
         let changes = Dictionary((plan.additions + plan.removals + plan.updates).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let target = pod
         let (events, feed) = AsyncStream.makeStream(of: SyncEvent.self)
         Task {
             async let result: Result<SyncReport, any Error> = {
                 defer { feed.finish() }
-                do { return .success(try await backend.sync(plan, library: library, pod: pod, control: control) { feed.yield($0) }) } catch { return .failure(error) }
+                do { return .success(try await backend.sync(plan, library: library, pod: target, control: control) { feed.yield($0) }) } catch { return .failure(error) }
             }()
             for await e in events {
                 running?.apply(e)
@@ -668,9 +673,10 @@ public enum LibraryState: Sendable, Equatable {
             case .needsSetup: out.append(Note("setup", .info, "This iPod has no music database yet", "jacket can set it up. That adds folders and an empty database and removes nothing.", [.setUpPod]))
             case .blank: out.append(Note("setup", .info, "This iPod's disk is empty", Wording.blank, [.setUpPod]))
             case .unreadable: out.append(Note("unreadable", .warning, "jacket can't read this iPod's music database", "It may be damaged. jacket won't write to the iPod in this state.", [.showPodInFinder, .checkPod]))
-            case .unsupported: out.append(Note("unsupported", .info, "jacket can't sync this iPod", Wording.unsupported(pod.model, named: true)))
+            case .unsupported: out.append(Note("unsupported", .info, "jacket can't sync this iPod", Wording.unsupported(pod.model)))
             case .refused(let why): out.append(Note("refused", .warning, "jacket won't write to this iPod", why, [.checkPod]))
             case nil:
+                if needsConsent, plan?.isEmpty == false { out.append(Note("experimental", .info, Wording.experimentalTitle, Wording.experimental(pod.state?.modelName), [.tryExperimental])) }
                 if needsFinderCheck, plan?.isEmpty == false { out.append(Note("finder", .info, Wording.finderTitle, Wording.finder + " " + Wording.finderNew, [.openFinder, .finderIsOff])) }
                 if isErasing, let n = plan?.erased.count, n > 0 { out.append(Note("erase", .warning, "The next sync erases \(Wording.count(n, "song")) on \(pod.name)", "They're gone for good then. Nothing has been deleted yet.", [.dontErase])) }
                 if shouldStartSmall {
@@ -697,7 +703,7 @@ public enum LibraryState: Sendable, Equatable {
             out.append(Note("problems", .warning, "\(Wording.count(n, "file")) in your library can't be read", library!.problems.prefix(3).map { ($0.path as NSString).lastPathComponent }.joined(separator: ", ") + (n > 3 ? " and \(n - 3) more" : "") + ". jacket leaves \(n == 1 ? "it" : "them") out.", [.dismiss("problems")]))
         }
         // The iPod's own page says these itself.
-        return screen == .pod ? out.filter { !["disk", "setup", "unreadable", "refused", "unsupported", "alone", "finder"].contains($0.id) && ($0.id != "erase" || podPage.kind != .erasing) } : out
+        return screen == .pod ? out.filter { !["disk", "setup", "unreadable", "refused", "unsupported", "alone", "finder", "experimental"].contains($0.id) && ($0.id != "erase" || podPage.kind != .erasing) } : out
     }
     private var dismissed: Set<String> = []
 
@@ -733,6 +739,7 @@ public enum LibraryState: Sendable, Equatable {
         case .sync: sync()
         case .checkPod: Task { await lookAgain() }
         case .finderIsOff: if let p = connectedPod, needsFinderCheck { preferences.finderChecked.append(p.id); answers += 1 }
+        case .tryExperimental: if let p = connectedPod, needsConsent { preferences.experimentalAccepted.append(p.id); answers += 1 }
         case .dontErase: dontErase()
         case .dismiss("small"): if let p = connectedPod { preferences.smallStartDismissed.append(p.id); answers += 1 }
         case .usePod: if let p = connectedPod { startFresh = false; preferences.podDecisions[p.id] = nil; refresh(); show(.pod) }

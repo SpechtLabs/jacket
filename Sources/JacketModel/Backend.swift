@@ -29,6 +29,8 @@ public struct ConnectedPod: Sendable, Equatable {
     public var problem: PodProblem?
     /// A real iPod, which the Finder may be set to sync by itself. jacket can't read that setting.
     public var finderMaySync = false
+    /// The person agreed to try a model that jacket was never tried on.
+    public var acceptsExperimental = false
     public init(id: String, name: String, volume: URL, state: PodState?, model: PodModel = .unknown, problem: PodProblem? = nil, finderMaySync: Bool = false) {
         self.id = id; self.name = name; self.volume = volume; self.state = state; self.model = model; self.problem = problem; self.finderMaySync = finderMaySync
     }
@@ -84,7 +86,8 @@ public struct LiveBackend: Backend {
 
     private var backups: BackupStore { BackupStore(folder: home.appending(path: "Backups", directoryHint: .isDirectory)) }
     var workFolder: URL { home.appending(path: "Work", directoryHint: .isDirectory) }
-    private var engine: SyncEngine { SyncEngine(options: SyncOptions(backups: backups, workFolder: workFolder)) }
+    private var options: SyncOptions { SyncOptions(backups: backups, workFolder: workFolder) }
+    private var engine: SyncEngine { SyncEngine(options: options) }
 
     /// Blocking work off Swift's shared threads.
     private static func blocking<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
@@ -124,7 +127,10 @@ public struct LiveBackend: Backend {
         var refusal: (any Error)?
         do { _ = try WriteAccess.checking(pod, lockingIn: workFolder) } catch { refusal = error }
         // Whether a model is supported is for the gate alone to say. Other iPods are only named.
-        if case GateError.unsupportedModel? = refusal { out.problem = .unsupported; out.finderMaySync = false; return .pod(out) }
+        switch refusal {
+        case GateError.unsupportedModel?, GateError.unsupportedGeneration?: out.problem = .unsupported; out.finderMaySync = false; return .pod(out)
+        default: break
+        }
         if FileManager.default.fileExists(atPath: pod.layout.database.path) {
             out.state = try? PodState(reading: pod)
             out.state?.model = out.model
@@ -136,6 +142,8 @@ public struct LiveBackend: Backend {
         case GateError.noDatabase?: out.problem = pod.isBlank ? .blank : .needsSetup
         case GateError.unreadableDatabase?: out.problem = .unreadable
         case let error as GateError where error == .unfinishedReplacement: out.problem = .refused(Wording.gate(error))
+        // Not "can't be read": there is none yet.
+        case GateError.needsFinderSetup?: out.problem = .refused(pod.isBlank ? Wording.blankElsewhere : Wording.gate(refusal!))
         case let error?: out.problem = out.state == nil ? .unreadable : .refused(Wording.gate(error))
         }
         return .pod(out)
@@ -158,7 +166,9 @@ public struct LiveBackend: Backend {
 
     public func sync(_ plan: SyncPlan, library: Library, pod expected: ConnectedPod, control: SyncControl, onEvent: @escaping @Sendable (SyncEvent) -> Void) async throws -> SyncReport {
         let access = try await Self.blocking { try WriteAccess.checking(pod(expected), lockingIn: workFolder) }
-        return try await engine.run(plan, library: library, access: access, control: control, onEvent: onEvent)
+        var options = options
+        options.acceptsExperimental = expected.acceptsExperimental
+        return try await SyncEngine(options: options).run(plan, library: library, access: access, control: control, onEvent: onEvent)
     }
 
     public func setUp(_ expected: ConnectedPod, name: String) async throws {

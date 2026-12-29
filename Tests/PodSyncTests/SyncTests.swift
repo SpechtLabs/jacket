@@ -10,10 +10,10 @@ import TestSupport
 final class Bench: @unchecked Sendable {
     let scratch = Scratch(), root: URL, volume: URL
     var options: SyncOptions
-    init(foreignTracks: Int = 3) throws {
+    init(foreignTracks: Int = 3, model: String = "C293") throws {
         root = scratch.folder("library"); volume = scratch.folder("ipod")
         try FakeLibrary.make(at: root)
-        try FakePod.make(at: volume, foreignTracks: foreignTracks)
+        try FakePod.make(at: volume, foreignTracks: foreignTracks, model: model)
         options = SyncOptions(backups: BackupStore(folder: scratch.folder("backups")), workFolder: scratch.folder("work"), tracksPerCommit: 3)
     }
     var pod: Pod { Pod(at: volume)! }

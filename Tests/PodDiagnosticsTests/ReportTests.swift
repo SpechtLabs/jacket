@@ -60,6 +60,15 @@ enum SampleFacts {
         #expect(finding("identity.firmware") { $0.sysInfo = .missing("x"); $0.sysInfoText = ["visibleBuildID": "0x02058000 (2.0.5)"] }?.value == "2.0.5")
     }
 
+    /// Diagnostics says the same about support as the gate does.
+    @Test(arguments: PodModel.Generation.allCases) func support(generation: PodModel.Generation) {
+        let r = Report(SampleFacts.make { $0.inventedModel = PodModel(generation, source: .usb) }), sync = r["identity.sync"]
+        if generation == .unknown { #expect(sync == nil) }
+        else if let c = generation.capabilities { #expect(sync?.value == (c.isExperimental ? "experimental" : nil)) }
+        else { #expect(sync?.value == "not possible"); #expect(sync?.meaning.hasPrefix(generation.refusal) == true) }
+        #expect(sync == nil || sync?.state == .fact)
+    }
+
     @Test func modelAndColour() {
         func report(order: String? = nil, serial: String? = nil, family: String? = nil, product: Int = 0x1261) -> Report {
             var values: [String: String] = [:]
@@ -83,7 +92,7 @@ enum SampleFacts {
     @Test func otherIPodsAreOnlyLookedAt() {
         for (product, name, flash) in [(0x1209, "iPod (5th generation)", false), (0x1263, "iPod nano (4th generation)", true), (0x1301, "iPod shuffle (2nd generation)", true)] {
             let r = Report(SampleFacts.make(size: 8_000_000_000, sysInfo: .missing("no answer")) { $0.registry!.usb!.productID = product; $0.registry!.usb!.linkSpeed = 12_000_000; $0.readings = [Reading(hoursPlayed: 5)] })
-            #expect(r["identity.model"]?.value == name); #expect(r["identity.sync"]?.value == "not possible"); #expect(r["identity.made"] == nil)
+            #expect(r["identity.model"]?.value == name); #expect(r["identity.sync"]?.value == (product == 0x1301 ? "not possible" : "experimental")); #expect(r["identity.made"] == nil)
             // The classic's sizes, speeds and firmware don't count here.
             for id in ["disk.size", "connection.speed", "battery.runtime"] { #expect(r[id]?.state == .fact, "\(name) \(id)") }
             #expect(!r["identity.firmware"]!.meaning.contains("1.1.2")); #expect(r["disk.kind"]?.value == (flash ? "flash memory" : nil)); #expect(r["smart.values"]?.state == (flash ? .notAvailable : .notChecked))

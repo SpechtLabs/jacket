@@ -14,7 +14,7 @@ struct DiagnosticsView: View {
         let d = model.diagnostics
         Group {
             if let report = d.report { page(report, d) } else if d.isLooking { looking(d) } else if model.connectedPod == nil {
-                Panel(symbol: "stethoscope", title: "No iPod to look at", text: "Connect an iPod classic. jacket then shows its firmware, its connection, the state of its disk and its music data. It only reads.") {}
+                Panel(symbol: "stethoscope", title: "No iPod to look at", text: "Connect an iPod. jacket then shows its firmware, its connection, the state of its disk and its music data. It only reads.") {}
             } else if d.problem == nil, !d.isBusy {
                 Panel(symbol: "stethoscope", title: "An iPod is connected", text: "jacket can look at its firmware, its connection, the state of its disk and its music data. It only reads.") {
                     Button("Have a Look") { model.checkHealthAgain() }.controlSize(.large).disabled(!model.canTest)

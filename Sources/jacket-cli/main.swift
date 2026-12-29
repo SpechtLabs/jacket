@@ -7,7 +7,7 @@ import PodDiagnostics
 import PodSync
 
 let help = """
-jacket-cli: puts a music library on an iPod classic
+jacket-cli: puts a music library on an iPod
 
   jacket-cli ipods                       iPods connected to this Mac
   jacket-cli inspect <volume>            what's on an iPod, without changing anything
@@ -16,7 +16,7 @@ jacket-cli: puts a music library on an iPod classic
   jacket-cli backup <volume>             copies the databases to the Mac (--everything: the whole disk)
   jacket-cli backups <volume>            lists the backups of an iPod
   jacket-cli restore <volume> <backup>   puts the databases of a backup back
-  jacket-cli initialize <volume> <name>  sets up an iPod without any music
+  jacket-cli initialize <volume> <name>  sets up an iPod classic without any music
   jacket-cli plan <volume> <library>     shows what a sync would do
   jacket-cli sync <volume> <library>     does it
   jacket-cli eject <volume>
@@ -29,6 +29,7 @@ tracks jacket put there earlier and that aren't selected are removed. Music from
   --start-fresh          also remove music that jacket didn't put there
   --no-artwork           leave out covers
   --no-read-back         don't read copied files back from the iPod
+  --experimental         sync although jacket was never tried on this model; only needed the first time
   --read-test <kind>     with diagnose: also reads songs from the disk; quick (about a minute) or full (everything, hours)
   --json                 with diagnose: prints the report as JSON
   --anonymous            with diagnose: leaves out the serial number, the GUID and the volume's name
@@ -57,7 +58,7 @@ struct Arguments {
                 guard i < list.endIndex else { throw fail("\(a) needs a value") }
                 if a == "--only" { only.append(list[i]) } else { options[a] = list[i] }
                 i += 1
-            case "--everything", "--start-fresh", "--no-artwork", "--no-read-back", "--json", "--anonymous": flags.insert(a)
+            case "--everything", "--start-fresh", "--no-artwork", "--no-read-back", "--experimental", "--json", "--anonymous": flags.insert(a)
             default:
                 guard !a.hasPrefix("-") else { throw fail("unknown option \(a)") }
                 values.append(a)
@@ -95,7 +96,10 @@ func describe(_ e: any Error) -> String {
     switch e {
     case let e as Failure: e.text
     case GateError.noGUID: "The iPod's FireWire GUID can't be found, so its database can't be signed."
-    case GateError.unsupportedModel: "Only the iPod classic is supported."
+    case GateError.unsupportedModel: "jacket can't tell which iPod this is, so it won't write to it."
+    case GateError.unsupportedGeneration(let g): g.refusal
+    case GateError.needsFinderSetup: "This iPod has no music database, and jacket can't make the first one on this model yet. Its songs may still be there. Restoring it in the Finder would erase them, so copy what you need first."
+    case SyncError.needsConsent: "jacket was never tried on a real iPod of this model. It was only checked on disk images. The databases are backed up before a sync, the songs aren't. To try it, add --experimental."
     case GateError.readOnlyVolume: "The iPod is mounted read-only. It may be formatted for a system this Mac can't write to, or its file system may be damaged."
     case GateError.noDatabase: "There's no music database. If the iPod is empty, set it up with: jacket-cli initialize"
     case GateError.unfinishedReplacement: "A save was cut off right before its end. The new database is complete. The next sync puts it in place, as long as nothing else is using the iPod."
@@ -115,10 +119,18 @@ func describe(_ e: any Error) -> String {
     }
 }
 
+/// Asks the gate, and says so if the iPod isn't just without a database but empty.
+func access(_ pod: Pod, _ gate: (Pod) throws -> WriteAccess) throws -> WriteAccess {
+    do { return try gate(pod) } catch GateError.needsFinderSetup where pod.isBlank {
+        throw fail("This iPod's disk is empty, and jacket can't set up this model yet. The Finder can, by restoring it. That erases everything on the iPod.")
+    }
+}
+
 func showBasics(_ pod: Pod) {
     print("\(pod.modelName), \(pod.volumeName)")
     print("  model number  \(pod.modelNumber ?? "unknown")")
     print("  GUID          \(pod.guid?.description ?? "not found")\(pod.guidSource.map { " (from \($0.rawValue))" } ?? "")")
+    if pod.model != .unknown { print("  support       \(pod.model.generation.capabilities.map { $0.isExperimental ? "experimental, never tried on this model" : "yes" } ?? "no")") }
     print("  file system   \(pod.filesystem.rawValue)\(pod.isReadOnly ? ", read-only" : "")")
     print("  space         \(size(pod.freeSpace)) free of \(size(pod.capacity))")
 }
@@ -249,7 +261,7 @@ func main() async throws {
     case "verify":
         let pod = try args.pod()
         // Says why there's no database. A save that was cut off is reported here, not finished.
-        if !FileManager.default.fileExists(atPath: pod.layout.database.path) { _ = try WriteAccess.checking(pod) }
+        if !FileManager.default.fileExists(atPath: pod.layout.database.path) { _ = try access(pod) { try WriteAccess.checking($0) } }
         let health = try PodHealth(of: pod)
         print("files: \(health.missing.count) missing, \(health.wrongSize.count) with another size, \(health.unused.count) unused; \(health.artwork.count) problems with pictures")
         for line in health.missing.map({ "missing " + $0 }) + health.wrongSize.map({ "size " + $0 }) + health.artwork { print("  \(line)") }
@@ -278,7 +290,7 @@ func main() async throws {
         if !missing.isEmpty { print("\(missing.count) files they mention are no longer on the iPod:\n" + missing.map { "  " + $0 }.joined(separator: "\n")) }
 
     case "initialize":
-        let pod = try args.pod(), access = try WriteAccess.initializing(pod, named: args.value(1, "the name"))
+        let pod = try args.pod(), name = try args.value(1, "the name"), access = try access(pod) { try WriteAccess.initializing($0, named: name) }
         print("Set up. GUID \(access.guid).")
 
     case "plan":
@@ -288,10 +300,11 @@ func main() async throws {
     case "sync":
         let pod = try args.pod()
         if pod.usb != nil { warn(finderHint) }
-        let access = try WriteAccess.checking(pod, lockingIn: args.work), library = try await scan(args), plan = try makePlan(args, library, PodState(reading: pod))
+        let access = try access(pod) { try WriteAccess.checking($0, lockingIn: args.work) }, library = try await scan(args), plan = try makePlan(args, library, PodState(reading: pod))
         var options = SyncOptions(backups: args.backups, workFolder: args.work)
         options.writesArtwork = !args.flags.contains("--no-artwork")
         options.readsBack = !args.flags.contains("--no-read-back")
+        options.acceptsExperimental = args.flags.contains("--experimental")
         #if DEBUG
         let faults = Faults()
         options.step = faults.step

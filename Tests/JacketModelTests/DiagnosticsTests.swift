@@ -79,7 +79,8 @@ import Testing
 
     /// The iPod gets a request from jacket only when somebody wants a diagnosis.
     @Test func connectingSendsNoRequest() async throws {
-        let image = try DiskImage(.hfsPlusJournaled), home = Scratch(), asked = Requests()
+        // Off the main thread: hdiutil takes seconds, and the other tests in this process wait for that thread.
+        let image = try await Task.detached { try DiskImage(.hfsPlusJournaled) }.value, home = Scratch(), asked = Requests()
         try FakePod.make(at: image.volume)
         // Like most iPods, it doesn't say on its disk which colour it has.
         try Data("FirewireGuid: 0x\(Sample.guid)\n".utf8).write(to: PodLayout(volume: image.volume).device.appending(path: "SysInfo"))
@@ -114,6 +115,7 @@ import Testing
         // And it's still black the next day.
         let later = try await start()
         #expect(later.podFinish == .init(.black)); #expect(asked.count == 1)
+        try await Task.detached { try image.detach() }.value
     }
 
     /// Finishing a save that a power cut stopped is a write, so it waits until nothing else has the iPod.

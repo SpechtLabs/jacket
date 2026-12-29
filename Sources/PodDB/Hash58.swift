@@ -28,7 +28,7 @@ public struct FireWireGUID: Sendable, Hashable, Codable, CustomStringConvertible
     }
 }
 
-/// The signature an iPod classic wants in its database: an HMAC-SHA1 over the file with a key made from the device's GUID.
+/// The signature the iPod classic and the third and fourth nano want in their database: an HMAC-SHA1 over the file with a key made from the device's GUID.
 public enum Hash58 {
     static let scheme: UInt16 = 1
     static let schemeOffset = 0x30, signatureOffset = 0x58, signatureLength = 20

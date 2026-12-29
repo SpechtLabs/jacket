@@ -5,13 +5,17 @@ import PodDB
 public enum GateError: Error, Equatable, Sendable {
     /// The device didn't give a usable FireWire GUID.
     case noGUID
-    /// A USB iPod that isn't a classic.
+    /// A USB iPod that jacket can't place.
     case unsupportedModel
+    /// A known model that jacket can't write to; ``PodModel/Generation/obstacle`` says why.
+    case unsupportedGeneration(PodModel.Generation)
     case readOnlyVolume
     /// There's no database. An empty iPod has to be set up on purpose, see ``WriteAccess/initializing(_:named:)``.
     case noDatabase
     /// The power went while the database was being replaced. The new one is complete and only needs its name.
     case unfinishedReplacement
+    /// There's no database, and on this model jacket doesn't make the first one: it could compare it with nothing.
+    case needsFinderSetup
     case unreadableDatabase(String)
     /// The database is signed in a way only other models use.
     case unsupportedSignature(Int)
@@ -25,14 +29,31 @@ public enum GateError: Error, Equatable, Sendable {
     case changedSinceCheck
 }
 
+extension Pod {
+    /// What the gate goes by. Throws if jacket can't write to this model.
+    public var supportedCapabilities: PodCapabilities {
+        get throws {
+            // A folder or disk image that doesn't say what it is counts as a classic; its signature has to prove that.
+            let generation = usb == nil && model.generation == .unknown ? .classicAny : model.generation
+            guard generation != .unknown else { throw GateError.unsupportedModel }
+            guard let c = generation.capabilities else { throw GateError.unsupportedGeneration(generation) }
+            return c
+        }
+    }
+}
+
 /// Proof that an iPod may be written to. Everything that writes music asks for one, and only the checks here make one.
 public struct WriteAccess: Sendable {
     public let pod: Pod
     public let guid: FireWireGUID
+    /// What this model needs.
+    public let capabilities: PodCapabilities
     /// SHA-256 of the database that passed.
     public let databaseHash: String
 
-    private init(pod: Pod, guid: FireWireGUID, databaseHash: String) { self.pod = pod; self.guid = guid; self.databaseHash = databaseHash }
+    private init(pod: Pod, guid: FireWireGUID, capabilities: PodCapabilities, databaseHash: String) {
+        self.pod = pod; self.guid = guid; self.capabilities = capabilities; self.databaseHash = databaseHash
+    }
 
     /// The gate. Signs the iPod's own database in memory with the GUID found and compares; also makes sure that
     /// reading and writing the database loses nothing. Changes nothing on the iPod.
@@ -40,49 +61,52 @@ public struct WriteAccess: Sendable {
     /// With `finishing` it first finishes a replacement which a power cut stopped halfway. That's a change, so only pass it
     /// while holding the iPod's lock; `checking(_:lockingIn:)` in PodSync does.
     public static func checking(_ pod: Pod, finishing: Bool = false) throws -> WriteAccess {
-        let (guid, bytes) = try check(pod, finishing: finishing)
-        return WriteAccess(pod: pod, guid: guid, databaseHash: DurableFiles.sha256(bytes))
+        let (guid, capabilities, bytes) = try check(pod, finishing: finishing)
+        return WriteAccess(pod: pod, guid: guid, capabilities: capabilities, databaseHash: DurableFiles.sha256(bytes))
     }
 
-    private static func check(_ pod: Pod, finishing: Bool = false) throws -> (FireWireGUID, [UInt8]) {
-        let guid = try checkDevice(pod)
-        if !FileManager.default.fileExists(atPath: pod.layout.database.path) { try finishReplacement(pod, guid, isAllowed: finishing) }
+    private static func check(_ pod: Pod, finishing: Bool = false) throws -> (FireWireGUID, PodCapabilities, [UInt8]) {
+        let (guid, capabilities) = try checkDevice(pod), signature = capabilities.signature
+        if !FileManager.default.fileExists(atPath: pod.layout.database.path) {
+            do { try finishReplacement(pod, guid, signature, isAllowed: finishing) } catch GateError.noDatabase where capabilities.isExperimental { throw GateError.needsFinderSetup }
+        }
         let bytes = try DurableFiles.contents(pod.layout.database)
         do {
             var database = try MusicDatabase(parsing: bytes)
-            guard try Hash58.verify(bytes, guid: guid) else { throw GateError.signatureMismatch }
-            let again = try database.serialized(signedFor: guid)
+            guard try signature.isValid(on: bytes, for: guid) else { throw GateError.signatureMismatch }
+            let again = try database.serialized(signedFor: signature.signer(guid))
             if again != bytes { throw GateError.notReproducible(offset: zip(again, bytes).enumerated().first { $1.0 != $1.1 }?.offset ?? min(again.count, bytes.count)) }
         } catch PodDBError.unsupportedSignature(let scheme) {
             throw GateError.unsupportedSignature(scheme)
         } catch let error as PodDBError {
             throw GateError.unreadableDatabase("\(error)")
         }
-        return (guid, bytes)
+        return (guid, capabilities, bytes)
     }
 
     /// FAT has no atomic rename. If the power goes in between, the old database is gone and the new one, complete and
     /// flushed, still has its temporary name.
-    private static func finishReplacement(_ pod: Pod, _ guid: FireWireGUID, isAllowed: Bool) throws {
+    private static func finishReplacement(_ pod: Pod, _ guid: FireWireGUID, _ signature: PodCapabilities.Signature, isAllowed: Bool) throws {
         let database = pod.layout.database, waiting = database.appendingPathExtension("jacket-tmp")
         guard let bytes = try? DurableFiles.contents(waiting), (try? MusicDatabase(parsing: bytes)) != nil,
-              (try? Hash58.verify(bytes, guid: guid)) == true else { throw GateError.noDatabase }
+              (try? signature.isValid(on: bytes, for: guid)) == true else { throw GateError.noDatabase }
         guard isAllowed else { throw GateError.unfinishedReplacement }
         guard rename(waiting.path, database.path) == 0 else { throw FileError("rename", database.path) }
         try DurableFiles.flushDrive(database.deletingLastPathComponent())
     }
 
-    private static func checkDevice(_ pod: Pod) throws -> FireWireGUID {
-        if let usb = pod.usb, !usb.isClassic { throw GateError.unsupportedModel }
+    private static func checkDevice(_ pod: Pod) throws -> (FireWireGUID, PodCapabilities) {
+        let capabilities = try pod.supportedCapabilities
         guard let guid = pod.guid else { throw GateError.noGUID }
         guard !pod.isReadOnly else { throw GateError.readOnlyVolume }
-        return guid
+        return (guid, capabilities)
     }
 
     /// Sets up an iPod that has no music: makes the folders and a signed, empty database. Refuses if there is any
-    /// track in a database or any file in the music folder.
+    /// track in a database or any file in the music folder, and on every model but the classic.
     public static func initializing(_ pod: Pod, named name: String) throws -> WriteAccess {
-        let guid = try checkDevice(pod)
+        let (guid, capabilities) = try checkDevice(pod)
+        guard !capabilities.isExperimental else { throw GateError.needsFinderSetup }
         let files = FileManager.default, layout = pod.layout
         if files.fileExists(atPath: layout.database.path) {
             let bytes = try DurableFiles.contents(layout.database)
@@ -107,7 +131,7 @@ public struct WriteAccess: Sendable {
     /// Checks again that the same iPod is there with the same database.
     public func confirm() throws {
         guard let now = Pod(at: pod.layout.volume), now.guid == guid else { throw GateError.changedSinceCheck }
-        let (_, bytes) = try Self.check(now)
+        let (_, _, bytes) = try Self.check(now)
         guard DurableFiles.sha256(bytes) == databaseHash else { throw GateError.changedSinceCheck }
     }
 

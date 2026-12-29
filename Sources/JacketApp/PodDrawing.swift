@@ -179,7 +179,7 @@ struct PodScreen: View {
             big(songs.formatted(.number.locale(Wording.locale)), "songs from elsewhere", nil)
         case .withoutLibrary, .upToDate: free("free")
         case .tooMuch: big("+" + Wording.size(-(model.plan?.space.freeAfter ?? 0)), "too much", nil)
-        case .pending, .finderCheck: changes
+        case .pending, .finderCheck, .experimental: changes
         case .erasing: big((model.plan?.erased.count ?? 0).formatted(.number.locale(Wording.locale)), "songs will be erased", nil)
         case .syncing: syncing
         case .done: message("checkmark", "Done", Wording.size(model.podState?.freeSpace ?? 0) + " free")

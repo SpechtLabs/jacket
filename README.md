@@ -4,7 +4,7 @@
 
 # jacket
 
-**Your own music library, on an iPod classic.**
+**Your own music library, on your iPod.**
 
 A Mac app that converts, copies and syncs, without Finder or Music.
 
@@ -22,7 +22,7 @@ The iPod classic still sounds good, holds 160 GB and never asks for a subscripti
 jacket is one app for all of it. Point it at your music folder, tick what you want to take along, and press Sync.
 
 > [!WARNING]
-> jacket is new. Its database code has been checked against libgpod and interrupted at every step, but only on disk images, never on a real iPod. Try it with an iPod whose music you also have somewhere else.
+> jacket is new. Its database code has been checked against libgpod and interrupted at every step, but only on disk images, never on a real iPod. It was built for the iPod classic; support for older iPods and the nano is experimental. Try it with an iPod whose music you also have somewhere else.
 
 ## What you can rely on
 
@@ -58,7 +58,7 @@ Every name, album and cover in these pictures is made up.
 
 ## Get it
 
-Download **jacket.dmg** from the [releases](https://github.com/SpechtLabs/jacket/releases), open it and drag jacket to Applications. You need macOS 26 and an [iPod classic](docs/reference/ipods.md) from 2007 or later. [Install jacket](docs/guides/install.md) has the details, including what to do if macOS asks whether you trust the app.
+Download **jacket.dmg** from the [releases](https://github.com/SpechtLabs/jacket/releases), open it and drag jacket to Applications. You need macOS 26 and an iPod, best a classic. [Which iPods](docs/reference/ipods.md) lists the others. [Install jacket](docs/guides/install.md) has the details, including what to do if macOS asks whether you trust the app.
 
 Or build it yourself with Xcode 27:
 

@@ -77,6 +77,8 @@ public struct SyncReport: Sendable, Codable, Hashable {
 public enum SyncError: Error, Equatable, Sendable {
     /// Another sync with this iPod is running on this Mac.
     case alreadyRunning
+    /// This model's support is experimental, and nobody has agreed to try it. See ``SyncOptions/acceptsExperimental``.
+    case needsConsent
     /// The iPod changed since the plan was made. Plan again.
     case planOutdated
     /// Another program, probably Finder or Music, wrote the database during the sync. Nothing was overwritten.
@@ -99,6 +101,8 @@ public struct SyncOptions: Sendable {
     /// Writes the database after this many tracks, or this many seconds, whichever comes first.
     public var tracksPerCommit: Int, secondsPerCommit: Double
     public var writesArtwork: Bool
+    /// The person knows that jacket was never tried on a real iPod of this model. Only asked before the first sync.
+    public var acceptsExperimental = false
     /// For tests: called before each step that changes the iPod.
     public var step: StepHook
 
@@ -130,6 +134,7 @@ public actor SyncEngine {
         defer { wake.release() }
         try access.confirm()
         guard access.databaseHash == plan.databaseHash else { throw SyncError.planOutdated }
+        if !options.acceptsExperimental, try PodState(reading: access.pod).needsConsent { throw SyncError.needsConsent }
         if plan.space.isTooMuch { throw SyncError.tooMuchSelected(bytes: -plan.space.freeAfter) }
 
         onEvent(.phase(.backingUp))

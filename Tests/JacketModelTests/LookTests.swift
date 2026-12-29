@@ -124,10 +124,10 @@ import Testing
 /// iPods that jacket recognises and doesn't write to.
 @Suite @MainActor struct UnsupportedTests {
     @Test func offersNothingThatWrites() async throws {
-        let m = DemoBackend.model(.selection, showing: PodModel(.nano4, source: .usb))
+        let m = DemoBackend.model(.selection, showing: PodModel(.nano5, source: .usb))
         m.start()
         try #require(await wait { m.libraryState == .ready && m.connectedPod != nil })
-        for generation in PodModel.Generation.allCases where generation.family != .classic {
+        for generation in PodModel.Generation.allCases where generation.capabilities == nil {
             m.received(.pod(ConnectedPod(id: "\(generation)", name: "Other", volume: URL(filePath: "/x"), state: nil, model: PodModel(generation, source: .usb), problem: .unsupported)))
             check(m, generation)
         }
@@ -150,17 +150,22 @@ import Testing
         #expect(!m.isSyncing && m.podPage.kind == .unsupported)
     }
 
-    /// A real disk that says it's a nano, even with a database jacket could read and sign.
-    @Test(arguments: [0x1201, 0x1209, 0x120A, 0x1262, 0x1303]) func theRealBackendOnlyNamesIt(product: Int) async throws {
+    /// A real disk that says it's a shuffle or a late nano, even with a database jacket could read and sign.
+    @Test nonisolated func theRealBackendOnlyNamesIt() throws {
         let image = try DiskImage(.hfsPlusJournaled), scratch = Scratch()
         try FakePod.make(at: image.volume)
+        for product in [0x1206, 0x1265, 0x1266, 0x1301, 0x1303] { try check(product, image, scratch) }
+    }
+
+    private nonisolated func check(_ product: Int, _ image: DiskImage, _ scratch: Scratch) throws {
         let pod = try #require(Pod(at: image.volume) { _ in USBIdentity(vendorID: USBIdentity.apple, productID: product, serialNumber: Sample.guid.description) }), before = content(image.volume)
         let backend = LiveBackend(home: scratch.url, onlyVolume: image.volume)
         guard case .pod(let found) = backend.device(PodConnection(pod)) else { Issue.record("not found"); return }
         #expect(found.problem == .unsupported && found.state == nil && !found.finderMaySync)
         // The order number in the files is a classic's; the device itself is believed.
-        #expect(found.model == PodModel(PodModel.products[product]!, source: .usb))
-        #expect(throws: GateError.unsupportedModel) { try WriteAccess.checking(pod) }
+        let generation = PodModel.products[product] ?? .unknown
+        #expect(found.model.generation == generation)
+        #expect(throws: generation == .unknown ? GateError.unsupportedModel : .unsupportedGeneration(generation)) { try WriteAccess.checking(pod) }
         #expect(content(image.volume) == before)
     }
 

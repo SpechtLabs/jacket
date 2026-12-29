@@ -28,7 +28,7 @@ Look at these first:
 | Size | The size it was sold with. Anything else means that somebody replaced the disk, often with flash memory |
 | Transfer errors | None |
 
-jacket only syncs the classic. For other iPods the page shows what it can read, but the limits and the steps below are made for the classic.
+For an iPod other than the classic, **Syncing with jacket** says whether that's experimental or not possible, and why. [Which iPods work](../reference/ipods.md) has the whole list. The page shows what it can read from any of them, but the limits and the steps below are made for the classic.
 
 ## 2. Read the disk
 

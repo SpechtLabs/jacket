@@ -71,7 +71,7 @@ private struct PodText: View {
     /// "iPod classic 160 GB (late 2009). Last synced 3 days ago."
     private var facts: String {
         let s = model.podState
-        return [model.podModel.name, s.map { "\(Wording.capacity($0.capacity)) in all, \(Wording.size($0.freeSpace)) free" }, s?.lastSync.map { "Last synced \(Wording.day($0))" }].compactMap { $0 }.joined(separator: "\n")
+        return [model.podModel.name, model.podModel.generation.capabilities?.isExperimental == true ? Wording.experimentalFact : nil, s.map { "\(Wording.capacity($0.capacity)) in all, \(Wording.size($0.freeSpace)) free" }, s?.lastSync.map { "Last synced \(Wording.day($0))" }].compactMap { $0 }.joined(separator: "\n")
     }
 
     @ViewBuilder private var controls: some View {
@@ -96,6 +96,8 @@ private struct PodText: View {
                 Button("It's Off") { model.perform(.finderIsOff) }.buttonStyle(ProminentStyle()).help("jacket won't ask about this iPod again")
                 Button("Open the Finder") { Actions.showPod(model) }
             }.controlSize(.large)
+        case .experimental:
+            Button("Try It") { model.perform(.tryExperimental) }.buttonStyle(ProminentStyle()).controlSize(.large).help("jacket won't ask about this iPod again. Nothing happens before you press Sync.")
         case .syncing:
             Button(model.syncButton.title) { model.stop() }.controlSize(.large).disabled(!model.syncButton.isEnabled)
             Text("Keep the lid open and the Mac on power.").font(.callout.weight(.medium))

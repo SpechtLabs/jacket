@@ -12,7 +12,6 @@ public struct USBIdentity: Sendable, Hashable, Codable {
     public static let classicProduct = 0x1261
 
     public var isIPod: Bool { vendorID == Self.apple && ((0x1201...0x1267).contains(productID) || (0x1300...0x1303).contains(productID)) }
-    public var isClassic: Bool { vendorID == Self.apple && productID == Self.classicProduct }
 
     /// The USB device a mounted disk hangs on, or nil for disk images, network volumes and internal disks.
     static func behind(bsdName: String) -> USBIdentity? {

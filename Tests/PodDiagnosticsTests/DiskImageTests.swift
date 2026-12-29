@@ -120,6 +120,15 @@ import TestSupport
     }
 }
 
+@Suite struct OtherModelMusicTests {
+    /// An iPod 5.5 doesn't sign its database, a nano 3 signs it like the classic, and a nano 5 in a way jacket can't check.
+    @Test(arguments: [("A450", "not needed", nil), ("A978", "valid", nil), ("C027", nil, "models it can write to")] as [(String, String?, String?)]) func signatures(order: String, value: String?, why: String?) async throws {
+        let s = Scratch(), pod = try FakePod.make(at: s.folder("ipod"), model: order), facts = try await Facts.gather(pod), found = Report(facts)["music.signature"]
+        #expect(found?.value == value, "\(pod.model.name)"); #expect(facts.music.value?.writeProblem == nil)
+        if let why { #expect(found?.meaning.contains(why) == true) } else { #expect(found?.state == .fine) }
+    }
+}
+
 @Suite struct CutOffSaveTests {
     /// jacket's gate finishes such a save. Looking must not.
     @Test func aCutOffSaveIsLeftAsItIs() async throws {

@@ -19,7 +19,7 @@ permalink: /reference/commands/
 | `plan <volume> <library>` | Shows what a sync would do | |
 | `sync <volume> <library>` | Syncs | yes |
 | `restore <volume> <backup>` | Puts the databases of a backup back | yes |
-| `initialize <volume> <name>` | Sets up an iPod without any music | yes |
+| `initialize <volume> <name>` | Sets up an iPod classic without any music | yes |
 | `eject <volume>` | Ejects it | |
 
 ## Options
@@ -30,6 +30,7 @@ permalink: /reference/commands/
 | `--aac <kbit/s>` | `plan`, `sync` | Bit rate for Opus and Vorbis, 96 to 320. Default: 256 |
 | `--start-fresh` | `plan`, `sync` | Also removes music that jacket didn't put there |
 | `--no-artwork` | `sync` | Leaves covers out |
+| `--experimental` | `sync` | Goes ahead on a model that jacket was never tried on. Only needed for the first sync |
 | `--no-read-back` | `sync` | Doesn't read copied files back to compare them. Faster |
 | `--everything` | `backup` | Copies the whole disk |
 | `--read-test <kind>` | `diagnose` | Also reads songs from the disk: `quick` for about a minute, `full` for all of them. <kbd>Ctrl</kbd>+<kbd>C</kbd> ends it and still prints the report |
