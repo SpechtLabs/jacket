@@ -91,7 +91,7 @@ jobs:
         run: scripts/package.sh 0.0.0
 
       - name: Open every screen of the app
-        run: scripts/launch-check.sh dist/stage/jacket.app
+        run: JOBS=3 scripts/launch-check.sh --quick dist/stage/jacket.app
 
       - name: Keep it for a week, to try a pull request
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

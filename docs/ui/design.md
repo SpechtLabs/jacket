@@ -492,7 +492,7 @@ A list like Changes, for someone who has just bought an old iPod.
 
 ## Pictures and the launch check
 
-`jacket --demo <scene>` runs on invented music and an invented iPod; `jacket --scenes` lists the scenes. `scripts/launch-check.sh [jacket.app]` opens all of them in light and dark, with every page and the settings, outside the screen and without taking the focus. It also opens the iPod page once for every generation. It fails if one crashes, hangs or shows no window.
+`jacket --demo <scene>` runs on invented music and an invented iPod; `jacket --scenes` lists the scenes. `scripts/launch-check.sh [jacket.app]` opens all of them in light and dark, with every page and the settings, outside the screen and without taking the focus. It also opens the iPod page once for every generation. It fails if one crashes, hangs or shows no window. Four run side by side, or as many as `JOBS` says, and one that takes longer than three minutes is stopped.
 
 Debug builds take the pictures in `docs/.vuepress/public/images`: `jacket --demo changes --page pod --size 1120x700 --capture ipod-light.png --appearance light -AppleLocale en_US`. `--ipod "nano4 blue"` shows another iPod, and `--ipods` lists the generations.
 
