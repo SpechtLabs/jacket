@@ -18,9 +18,14 @@ You need a Mac with macOS 26, an iPod classic with its cable, and a folder of ta
 
 Download [jacket.dmg](https://github.com/SpechtLabs/jacket/releases/latest/download/jacket.dmg), open it and drag jacket to Applications. If there's no release yet, or macOS refuses to open the app, see [Install jacket](../guides/install.md).
 
-## Keep the Music app out of it
+## Keep the Finder out of it
 
-Open the Music app, then **Settings > Devices**, and tick **Prevent iPods, iPhones and iPads from syncing automatically**. Two programs that write to the iPod at once would spoil each other's work, so jacket insists on this.
+macOS can sync an iPod too, and then replaces what jacket put there. It only does that to an iPod that you set up in the Finder, so there are two cases:
+
+- **The Finder asks you to set the iPod up or to restore it?** Don't. Close the window; jacket doesn't need it.
+- **You've synced this iPod with this Mac before?** Select it in the Finder's sidebar, open **General**, untick **Automatically sync when this iPod is connected**, and click **Apply**.
+
+jacket can't look up that switch, so it asks you once per iPod. It also checks the iPod's database right before every change, and stops if something else has written to it.
 
 ## Choose the library
 

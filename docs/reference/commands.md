@@ -30,7 +30,6 @@ permalink: /reference/commands/
 | `--start-fresh` | `plan`, `sync` | Also removes music that jacket didn't put there |
 | `--no-artwork` | `sync` | Leaves covers out |
 | `--no-read-back` | `sync` | Doesn't read copied files back to compare them. Faster |
-| `--ignore-music-app` | `sync` | Syncs although Music may sync the iPod by itself |
 | `--everything` | `backup` | Copies the whole disk |
 | `--home <folder>` | all | Where backups, work files and the library cache go |
 
