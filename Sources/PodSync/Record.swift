@@ -110,7 +110,8 @@ public struct PodState: Sendable, Codable, Hashable {
     public var guid: FireWireGUID?
     public var name: String
     public var modelName: String
-    public var isBlack: Bool?
+    /// Which iPod it is. Nil in states saved before jacket knew that.
+    public var model: PodModel?
     public var capacity: Int64, freeSpace: Int64
     public var tracks: [PodTrack]
     public var libraryRoot: String?
@@ -141,7 +142,7 @@ public struct PodState: Sendable, Codable, Hashable {
         guid = pod.guid
         name = database.deviceName.isEmpty ? pod.volumeName : database.deviceName
         modelName = pod.modelName
-        isBlack = pod.isBlack
+        model = pod.model
         capacity = pod.capacity
         freeSpace = pod.currentFreeSpace()
         tracks = database.tracks.map { t in

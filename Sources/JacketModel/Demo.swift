@@ -37,7 +37,7 @@ public final class DemoBackend: Backend, @unchecked Sendable {
         case .upToDate: pod.tracks = Self.tracks(Self.wanted(library), offset: 0, added: now.addingTimeInterval(-40 * 86400)); pod.lastSync = now.addingTimeInterval(-600)
         case .tooMuch: pod.capacity = 55_300_000_000; pod.freeSpace = 300_000_000
         case .interrupted: pod.interruption = Interruption(started: now.addingTimeInterval(-86400), done: 43, total: 160, leftovers: ["iPod_Control/Music/F07/QK3PZD.m4a"])
-        case .unknownPod, .erasing: pod.name = "Ines's iPod"; pod.modelName = "iPod classic 120 GB (2008)"; pod.isBlack = true; pod.capacity = 119_700_000_000; pod.tracks = Self.foreign(1204); pod.lastSync = nil; pod.libraryRoot = nil; pod.freeSpace = pod.capacity - 9_000_000_000
+        case .unknownPod, .erasing: pod.name = "Ines's iPod"; pod.model = PodModel(orderNumber: "MB565"); pod.modelName = pod.model!.name; pod.capacity = 119_700_000_000; pod.tracks = Self.foreign(1204); pod.lastSync = nil; pod.libraryRoot = nil; pod.freeSpace = pod.capacity - 9_000_000_000
         case .newPod: pod.tracks = []; pod.lastSync = nil; pod.libraryRoot = nil; pod.freeSpace = pod.capacity - 300_000_000
         case .otherLibrary: pod.libraryRoot = "/Volumes/Old/Music"
         default: break

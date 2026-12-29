@@ -49,21 +49,10 @@ public struct Pod: Sendable, Hashable, Identifiable {
 
     public var id: String { guid?.description ?? layout.volume.path }
 
-    /// "iPod classic 160 GB (2009)" and so on, as far as it's known.
-    public var modelName: String {
-        switch modelNumber {
-        case "C293", "C297": "iPod classic 160 GB (late 2009)"
-        case "B562", "B565": "iPod classic 120 GB (2008)"
-        case "B029", "B147": "iPod classic 80 GB (2007)"
-        case "B145", "B150": "iPod classic 160 GB (2007)"
-        default: usb.map { $0.isClassic ? "iPod classic" : "iPod" } ?? "iPod"
-        }
-    }
+    /// Which iPod it is, from the USB product number and what's on file about it.
+    public let model: PodModel
 
-    /// Whether it's the black or the silver one. Nil if the order number isn't known.
-    public var isBlack: Bool? {
-        switch modelNumber { case "C297", "B565", "B147", "B150": true; case "C293", "B562", "B029", "B145": false; default: nil }
-    }
+    public var modelName: String { model.name }
 
     /// Looks at one volume or folder. Without an `iPod_Control` folder it's only accepted if the USB device says it's an iPod classic.
     /// Changes nothing.
@@ -108,8 +97,10 @@ public struct Pod: Sendable, Hashable, Identifiable {
             guid = g; guidSource = .sysInfo
         } else { guid = nil; guidSource = nil }
 
-        let model = info["ModelNumStr"] ?? Self.value("ModelNumStr", in: extended)
-        modelNumber = model.map { String($0.drop { $0.isLowercase || $0 == "M" || $0 == "P" }.prefix(4)) }.flatMap { $0.isEmpty ? nil : $0 }
+        let order = info["ModelNumStr"] ?? Self.value("ModelNumStr", in: extended)
+        modelNumber = order.flatMap(PodModel.shortened(orderNumber:))
+        model = PodModel.identify(usbProduct: usb.map { $0.isIPod ? $0.productID : 0 }, orderNumber: order,
+                                  serialNumber: Self.value("SerialNumber", in: extended) ?? info["pszSerialNumber"])
         firmwareVersion = Self.value("VisibleBuildID", in: extended)
             ?? info["visibleBuildID"].flatMap { v in v.firstIndex(of: "(").map { String(v[v.index(after: $0)...].prefix { $0 != ")" }) } }
     }
