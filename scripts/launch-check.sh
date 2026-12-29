@@ -1,5 +1,5 @@
 #!/bin/sh
-# Opens every scene of the demo, every page and the settings window, and fails if the app doesn't live through it.
+# Opens every scene of the demo, every page and the settings window, and the page of every kind of iPod, and fails if the app doesn't live through it.
 # Windows stay outside the screen, the focus stays where it is, and a crash shows no dialog.
 # Usage: scripts/launch-check.sh [jacket.app | program]   (default: builds the release version)
 set -eu
@@ -21,5 +21,14 @@ for scene in $("$target" --scenes); do
             failed=1
         fi
     done
+done
+for ipod in $("$target" --ipods); do
+    if out=$("$target" --demo --ipod "$ipod" --check 2>&1); then
+        echo "ok    iPod $ipod"
+    else
+        echo "FAIL  iPod $ipod: exit $?"
+        echo "$out" | tail -5
+        failed=1
+    fi
 done
 exit $failed

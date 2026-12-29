@@ -162,6 +162,12 @@ public enum Wording {
         return isAlone ? name : name + (finish.year.map { ", \($0)" } ?? "")
     }
 
+    /// `named` says which one it is, for where that isn't next to it.
+    static func unsupported(_ model: PodModel, named: Bool = false) -> String {
+        let why = model.generation == .unknown ? "jacket doesn't know this model, so it doesn't write to it." : named ? "It's an \(model.name), and jacket can't write music to those." : "jacket knows this model but can't write music to it."
+        return why + " Nothing on it changes, and its songs stay as they are."
+    }
+
     // MARK: Problems
 
     static func gate(_ e: any Error) -> String {
