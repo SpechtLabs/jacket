@@ -23,6 +23,7 @@ struct MenuCommands: Commands {
             Button("Changes") { model.show(.changes) }.keyboardShortcut("3")
             Button("Past Syncs") { model.show(.pastSyncs) }.keyboardShortcut("4")
             Button("Albums") { model.show(.albums) }.keyboardShortcut("5")
+            Button("Diagnostics") { model.show(.diagnostics) }.keyboardShortcut("6")
             Divider()
             Button(window.showsInspector ? "Hide Inspector" : "Show Inspector") { window.showsInspector.toggle() }.keyboardShortcut("i", modifiers: [.command, .option]).disabled(!model.isLibraryScreen)
             Toggle("Albums as Covers", isOn: $model.showsAlbumsAsGrid)
@@ -36,6 +37,9 @@ struct MenuCommands: Commands {
             Divider()
             Button("Eject") { model.eject() }.keyboardShortcut("e").disabled(!model.canEject)
             Button("Show iPod in Finder") { Actions.showPod(model) }.disabled(model.connectedPod == nil)
+            Divider()
+            Button("Show Diagnostics") { model.show(.diagnostics) }.disabled(model.connectedPod == nil)
+            Button("Quick Disk Test") { model.show(.diagnostics); model.testDisk(.quick) }.disabled(!model.canTest || !model.diagnostics.hasMusic)
             Divider()
             Button("Forget This iPod\u{2026}") { model.askToForget() }.disabled(!model.canForget)
         }

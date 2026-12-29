@@ -2,6 +2,7 @@ import Foundation
 import Library
 import PodDB
 import PodDevice
+import PodDiagnostics
 import PodSync
 
 /// Why an iPod can be looked at but not written to.
@@ -50,6 +51,10 @@ public protocol Backend: Sendable {
     func setUp(_ pod: ConnectedPod, name: String) async throws
     func forget(_ pod: ConnectedPod) async throws
     func eject(_ pod: ConnectedPod) async throws
+    /// Looks at the iPod's health. Changes nothing on it.
+    func gather(_ pod: ConnectedPod, onStage: @escaping @Sendable (GatherStage) -> Void) async throws -> Facts
+    /// A test that reads the iPod's music. No sync can start until it's over.
+    func readTest(_ plan: ReadPlan, on pod: ConnectedPod) throws -> any DiskTest
 }
 
 /// The real thing. Every write goes through ``WriteAccess`` and after a backup.
@@ -62,7 +67,8 @@ public struct LiveBackend: Backend {
     public init(home: URL, onlyVolume: URL? = nil) { self.home = home; self.onlyVolume = onlyVolume }
 
     private var backups: BackupStore { BackupStore(folder: home.appending(path: "Backups", directoryHint: .isDirectory)) }
-    private var engine: SyncEngine { SyncEngine(options: SyncOptions(backups: backups, workFolder: home.appending(path: "Work", directoryHint: .isDirectory))) }
+    var workFolder: URL { home.appending(path: "Work", directoryHint: .isDirectory) }
+    private var engine: SyncEngine { SyncEngine(options: SyncOptions(backups: backups, workFolder: workFolder)) }
 
     /// Blocking work off Swift's shared threads.
     private static func blocking<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
@@ -115,7 +121,7 @@ public struct LiveBackend: Backend {
     }
 
     /// The iPod at the same place, if it's still the same one.
-    private func pod(_ expected: ConnectedPod) throws -> Pod {
+    func pod(_ expected: ConnectedPod) throws -> Pod {
         guard let pod = Pod(at: expected.volume), pod.id == expected.id else { throw GateError.changedSinceCheck }
         return pod
     }

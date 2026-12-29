@@ -218,9 +218,9 @@ extension Report {
         if !t.slow.isEmpty {
             let sure = t.confirmedSlow
             out.append(.init("disk.slow", "Slow spots", Format.count(t.slow.count, "place"), .look, source: Origin.test,
-                             "The disk needed several attempts there, or something else kept it busy. \(sure.isEmpty ? "None was slow again when read a second time." : "\(sure.count) of them \(sure.count == 1 ? "was" : "were") slow a second time too, which speaks for a worn surface.")",
+                             "The disk needed several attempts there, or something else kept it busy. \(sure.isEmpty ? "None was slow again when read a second time." : "Of the \(t.slow.count { $0.again != nil }) that were read again, \(sure.count) \(sure.count == 1 ? "was" : "were") slow once more, which speaks for a worn surface.")",
                              basis: "\(Limits.own): 1 MB takes over half a second and 8 times as long as usual",
-                             details: t.slow.sorted { $0.seconds > $1.seconds }.prefix(20).map { "\($0.path), \(Format.size($0.offset)) in: \(String(format: "%.1f", $0.seconds)) s\($0.again.map { String(format: ", then %.1f s", $0) } ?? "")" }))
+                             details: t.slow.sorted { $0.seconds > $1.seconds }.prefix(200).map { "\($0.path), \(Format.size($0.offset)) in: \(String(format: "%.1f", $0.seconds)) s\($0.again.map { String(format: ", then %.1f s", $0) } ?? "")" }))
         } else if t.medianSpeed > 0 { out.append(.init("disk.slow", "Slow spots", "none", .fine, source: Origin.test, "No read of 1 MB took unusually long.", basis: "\(Limits.own): over half a second and 8 times as long as usual")) }
         if t.stalls > 0 { out.append(.init("disk.stalls", "Hanging reads", "\(Format.count(t.stalls, "time")), up to \(Format.duration(t.longestStall))", .problem, source: Origin.test, "The disk kept the Mac waiting for more than \(Int(ReadTest.stallLimit)) seconds. That's how a dying disk behaves.", basis: "\(Limits.own): \(Int(ReadTest.stallLimit)) seconds")) }
 
@@ -237,7 +237,8 @@ extension Report {
             let bad = c.readErrors + c.readRetries
             out.append(.init("disk.counters", "Errors during the test", bad == 0 ? "none" : "\(Format.count(c.readErrors, "error")), \(Format.count(c.readRetries, "retry", "retries"))", bad == 0 ? .fine : .problem, source: "\(Origin.registry), counters of the disk driver, before and after",
                              (c.bytesRead > 0 ? "macOS fetched \(Format.size(c.bytesRead)) from the disk meanwhile." : "macOS counted nothing read from the disk, so the counters don't work here.")
-                                + (c.bytesWritten > 0 ? " Something wrote \(Format.size(c.bytesWritten)) to it. That wasn't the test; macOS keeps notes on disks." : ""), basis: bad == 0 ? nil : "any error"))
+                                + (c.bytesWritten > 0 ? " Something wrote \(Format.size(c.bytesWritten)) to it. That wasn't the test; macOS keeps notes on disks." : "")
+                                + (bad == 0 ? "" : " With unreadable songs or slow spots in the same test, that points to the disk. Without them, try another cable and port first."), basis: bad == 0 ? nil : "any error"))
         }
         return out
     }
@@ -267,16 +268,16 @@ extension Report {
             let grew = (change(\.reallocs)?.0 ?? 0) > 0
             let state: Finding.State = n == 0 ? .fine : grew || n > Limits.manyReallocated ? .problem : .look
             out.append(.init("smart.reallocs", "Reallocs", Format.number(n), state, source: source,
-                             (n == 0 ? "The disk hasn't had to replace a bad sector." : "So many bad sectors the disk has replaced with spare ones. They're out of use and do no harm themselves, but a surface that starts to go tends to go on.\(grew ? " It's still growing: replace the disk." : n > Limits.manyReallocated ? " Plan to replace the disk." : " Note the value again in a few weeks.")") + trend(\.reallocs),
+                             (n == 0 ? "The disk hasn't had to replace a bad sector." : "The number of bad sectors that the disk has replaced with spare ones. They're out of use and do no harm themselves, but a surface that starts to go tends to go on.\(grew ? " It's still growing: replace the disk." : n > Limits.manyReallocated ? " Plan to replace the disk." : " Note the value again in a few weeks.")") + trend(\.reallocs),
                              basis: grew ? "\(Limits.own): any growth. \(Limits.reallocated)" : n > Limits.manyReallocated ? Limits.repairer : n > 0 ? Limits.reallocated : nil))
         }
         if let n = now.pending {
             let grew = (change(\.pending)?.0 ?? 0) > 0
             out.append(.init("smart.pending", "Pending Sectors", Format.number(n), n == 0 ? .fine : grew ? .problem : .look, source: source,
-                             (n == 0 ? "No sector is waiting for a decision." : "Sectors the disk had trouble reading. Songs there may skip or stop. When they're written again, the disk either takes them back or replaces them. Run the full read test to see which songs are hit.") + trend(\.pending),
+                             (n == 0 ? "No sector is waiting for a decision." : "The number of sectors that the disk had trouble reading. Songs there may skip or stop. When they're written again, the disk either takes them back or replaces them. Run the full read test to see which songs are hit.") + trend(\.pending),
                              basis: n == 0 ? nil : grew ? "\(Limits.own): any growth" : "Google's study of 2007 calls it an early but weaker sign"))
         }
-        if let n = now.retracts { out.append(.init("smart.retracts", "Retracts", Format.number(n), .fact, source: source, "Times the disk had to pull its head back in a hurry, after a knock or a loss of power. Hundreds are common in an iPod that was carried around." + trend(\.retracts))) }
+        if let n = now.retracts { out.append(.init("smart.retracts", "Retracts", Format.number(n), .fact, source: source, "Times the disk had to pull its head back in a hurry, after a knock or a loss of power." + trend(\.retracts))) }
         if let n = now.hours { out.append(.init("smart.hours", "PowerOn Hours", Format.number(n), .fact, source: source, "How long the disk has been running. An iPod only runs it in short bursts, so this is far less than the hours of music played." + trend(\.hours))) }
         if let n = now.startStops { out.append(.init("smart.starts", "Start/Stops", Format.number(n), .fact, source: source, "Times the disk spun up. An iPod does that all the time to save its battery." + trend(\.startStops))) }
         if let n = now.temperature {

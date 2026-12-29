@@ -64,6 +64,7 @@ struct JacketApp: App {
             model = DemoBackend.model(scene, pace: scene == .done || scene == .stopped ? .milliseconds(5) : .milliseconds(capture == nil ? 150 : 700))
         } else {
             scene = nil
+            LiveBackend.leaveNoAccessDates()
             model = AppModel(backend: LiveBackend(home: AppModel.standardHome), preferences: Preferences(), home: AppModel.standardHome)
         }
     }
@@ -73,4 +74,8 @@ struct JacketApp: App {
 @MainActor @Observable final class WindowState {
     var isChoosingLibrary = false
     var showsInspector = false
+    /// For pictures: which sheet of the diagnostics to open.
+    var openSheet: String?
+    /// For pictures: the section of the diagnostics to scroll to.
+    var scrollTarget: String?
 }

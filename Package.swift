@@ -22,8 +22,8 @@ let package = Package(
         .target(name: "PodSync", dependencies: ["PodDB", "PodDevice", "Convert", "Library"]),
         .target(name: "PodDiagnostics", dependencies: ["PodDB", "PodDevice", "PodSync"]),
         .executableTarget(name: "jacket-cli", dependencies: ["PodDB", "PodDevice", "PodSync", "PodDiagnostics", "Convert", "Library"]),
-        .target(name: "JacketModel", dependencies: ["PodDB", "PodDevice", "PodSync", "Convert", "Library"]),
-        .executableTarget(name: "JacketApp", dependencies: ["JacketModel"]),
+        .target(name: "JacketModel", dependencies: ["PodDB", "PodDevice", "PodSync", "PodDiagnostics", "Convert", "Library"]),
+        .executableTarget(name: "JacketApp", dependencies: ["JacketModel", "PodDiagnostics"]),
         .target(name: "TestSupport", dependencies: ["PodDB", "PodDevice"], path: "Tests/TestSupport"),
         .testTarget(name: "PodDBTests", dependencies: ["PodDB", "TestSupport"], resources: [.copy("Fixtures")]),
         .testTarget(name: "PodDeviceTests", dependencies: ["PodDevice", "PodDB", "TestSupport"]),
@@ -31,7 +31,7 @@ let package = Package(
         .testTarget(name: "LibraryTests", dependencies: ["Library", "TestSupport"]),
         .testTarget(name: "ConvertTests", dependencies: ["Convert", "Library", "TestSupport"]),
         .testTarget(name: "PodSyncTests", dependencies: ["PodSync", "PodDevice", "PodDB", "Convert", "Library", "TestSupport", "jacket-cli"]),
-        .testTarget(name: "JacketModelTests", dependencies: ["JacketModel", "PodSync", "PodDevice", "PodDB", "Convert", "Library", "TestSupport"]),
+        .testTarget(name: "JacketModelTests", dependencies: ["JacketModel", "PodSync", "PodDiagnostics", "PodDevice", "PodDB", "Convert", "Library", "TestSupport"]),
     ],
     swiftLanguageModes: [.v6]
 )

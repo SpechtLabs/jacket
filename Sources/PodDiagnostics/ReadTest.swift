@@ -104,11 +104,20 @@ public struct ReadProgress: Sendable, Hashable {
     }
 }
 
+/// A read test, real or invented.
+public protocol DiskTest: Sendable {
+    /// Can be used once.
+    func run(_ onProgress: @escaping @Sendable (ReadProgress) -> Void) async -> ReadTestResult
+    func cancel()
+    /// Whether the disk still owes an answer, even after the test has ended.
+    var isReading: Bool { get }
+}
+
 /// Reads music files and measures. Never writes.
 ///
 /// The reading happens on a thread of its own. ``run(_:)`` watches it from outside, so a read that hangs can be shown,
 /// and cancelling works at once even then. The hanging thread ends by itself when the disk answers or is unplugged.
-public final class ReadTest: @unchecked Sendable {
+public final class ReadTest: DiskTest, @unchecked Sendable {
     /// Seconds after which a read counts as hanging. Our own choice: a healthy disk answers within a tenth of a second.
     public static let stallLimit = 10.0
     /// A read of 1 MB is slow if it takes this long and also `slowFactor` times as long as the middle one. Our own choice.
