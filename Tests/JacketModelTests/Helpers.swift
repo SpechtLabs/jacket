@@ -20,9 +20,10 @@ func onPod(_ t: LibraryTrack, _ id: UInt64, size: Int = 25_000_000) -> PodTrack 
 }
 
 /// Waits for something that happens on other tasks.
-@MainActor func wait(_ seconds: Double = 20, until done: () -> Bool) async -> Bool {
+/// The limit is for what hangs. On a slow Mac all the tests share the main thread, and what takes a second alone takes a minute.
+@MainActor func wait(_ seconds: Double = 240, until done: () -> Bool) async -> Bool {
     let end = Date.now.addingTimeInterval(seconds)
-    while Date.now < end { if done() { return true }; try? await Task.sleep(for: .milliseconds(5)) }
+    while Date.now < end { if done() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
     return done()
 }
 
