@@ -120,7 +120,10 @@ extension Facts {
 
     static func music(_ pod: Pod) -> Lookup<MusicFacts> {
         let layout = pod.layout
-        guard FileManager.default.fileExists(atPath: layout.database.path) else { return .missing("there's no music database, as after a restore") }
+        guard FileManager.default.fileExists(atPath: layout.database.path) else {
+            return .missing(FileManager.default.fileExists(atPath: layout.database.appendingPathExtension("jacket-tmp").path)
+                ? "a save was cut off right before the end. The new database is still there under its temporary name, and jacket puts it in place before it syncs" : "there's no music database, as after a restore")
+        }
         do {
             let bytes = try DurableFiles.contents(layout.database), db = try MusicDatabase(parsing: bytes), state = try PodState(reading: pod), health = try PodHealth(of: pod)
             var signature = MusicFacts.Signature.unchecked("the GUID isn't known")
@@ -129,8 +132,10 @@ extension Facts {
             }
             var m = MusicFacts(databaseVersion: Int(db.version), sections: db.sectionKinds.map(Int.init), signature: signature, songs: db.tracks.count,
                                bytes: db.tracks.reduce(0) { $0 + Int64($1.fileSize) }, fromJacket: state.jacketTracks.count, playlists: max(db.playlists.count - 1, 0))
-            if signature == .valid {
-                do { _ = try WriteAccess.checking(pod) } catch GateError.notReproducible(let at) { m.writeProblem = "The database holds something jacket doesn't know (byte \(at))." } catch GateError.readOnlyVolume { m.writeProblem = "The disk is mounted read-only." } catch { m.writeProblem = "\(error)" }
+            if pod.isReadOnly { m.writeProblem = "The disk is mounted read-only." } else if signature == .valid, let guid = pod.guid {
+                // The same comparison as WriteAccess makes, but in memory only: the gate may finish a save that was cut off, and that's a change.
+                var copy = db
+                if let again = try? copy.serialized(signedFor: guid), again != bytes { m.writeProblem = "The database holds something jacket doesn't know." }
             }
             let titles = Dictionary(db.tracks.map { t in let g = t.tags; return (t.path, "\(g.artist.isEmpty ? "Unknown artist" : g.artist) - \(g.title) (\(t.path))") }, uniquingKeysWith: { a, _ in a })
             func named(_ paths: [String]) -> [String] { paths.map { titles[$0] ?? $0 } }

@@ -120,6 +120,17 @@ import TestSupport
     }
 }
 
+@Suite struct CutOffSaveTests {
+    /// jacket's gate finishes such a save. Looking must not.
+    @Test func aCutOffSaveIsLeftAsItIs() async throws {
+        let s = Scratch(), pod = try FakePod.make(at: s.folder("ipod")), waiting = pod.layout.database.appendingPathExtension("jacket-tmp")
+        try FileManager.default.moveItem(at: pod.layout.database, to: waiting)
+        let facts = try await Facts.gather(try #require(Pod(at: pod.layout.volume)))
+        #expect(facts.music.reason?.contains("cut off") == true)
+        #expect(FileManager.default.fileExists(atPath: waiting.path)); #expect(!FileManager.default.fileExists(atPath: pod.layout.database.path))
+    }
+}
+
 @Suite struct DiagnoseCommandTests {
     static var cli: URL { Bundle(for: Marker.self).bundleURL.deletingLastPathComponent().appending(path: "jacket-cli") }
     private final class Marker {}
