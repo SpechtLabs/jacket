@@ -15,6 +15,10 @@ struct DiagnosticsView: View {
         Group {
             if let report = d.report { page(report, d) } else if d.isLooking { looking(d) } else if model.connectedPod == nil {
                 Panel(symbol: "stethoscope", title: "No iPod to look at", text: "Connect an iPod classic. jacket then shows its firmware, its connection, the state of its disk and its music data. It only reads.") {}
+            } else if d.problem == nil, !d.isBusy {
+                Panel(symbol: "stethoscope", title: "An iPod is connected", text: "jacket can look at its firmware, its connection, the state of its disk and its music data. It only reads.") {
+                    Button("Have a Look") { model.checkHealthAgain() }.controlSize(.large).disabled(!model.canTest)
+                }
             } else {
                 Panel(symbol: "exclamationmark.triangle", title: "jacket couldn't have a look", text: d.problem ?? "Something else is using the iPod at the moment.") {
                     Button("Look Again") { model.checkHealthAgain() }.controlSize(.large).disabled(!model.canTest)
@@ -73,7 +77,7 @@ private struct Summary: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(report.summary).font(.largeTitle.weight(.bold)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                Text("\(report.name). Checked \(Wording.day(report.date, withTime: true)).\(d.isConnected ? "" : " The iPod isn't connected any more.")").font(.title3).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("\(report.name). Checked \(Wording.day(report.date, withTime: true)).\(d.isConnected ? "" : " The iPod isn't connected any more.")\(d.isConnected && d.isOutdated && !d.isLooking ? " Something may have changed since, so look again." : "")").font(.title3).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let problem = d.problem { Label(problem, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor) }
             HStack(spacing: 10) {

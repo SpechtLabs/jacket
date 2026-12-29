@@ -91,19 +91,6 @@ enum SampleFacts {
         #expect(Report(SampleFacts.make())["identity.sync"] == nil)
     }
 
-    @Test func theSerialNumberIsAskedForOnce() {
-        let numbers = SerialNumbers(), asked = Counter(), gate = DispatchSemaphore(value: 0)
-        // An iPod that doesn't answer in time holds nobody up, however often it's looked at.
-        let start = Date.now
-        for _ in 0..<3 { #expect(numbers.number(of: 1, limit: 0.05) { asked.add(); gate.wait(); return "LATE" } == nil) }
-        #expect(Date.now.timeIntervalSince(start) < 2); #expect(asked.count == 1)
-        gate.signal()
-        #expect(numbers.number(of: 1, limit: 10) { asked.add(); return "NO" } == "LATE"); #expect(asked.count == 1)
-        // The next connection is asked again, and "no answer" is remembered too.
-        for _ in 0..<2 { #expect(numbers.number(of: 2, limit: 10) { asked.add(); return nil } == nil) }
-        #expect(asked.count == 2)
-    }
-
     @Test func connection() {
         #expect(finding("connection.speed") { $0.registry!.usb!.linkSpeed = 12_000_000 }?.state == .problem)
         #expect(finding("connection.hub") { $0.registry!.usb!.hubs = ["USB2.0 Hub"] }?.state == .look)
@@ -168,11 +155,4 @@ enum SampleFacts {
         try store.add(Reading(date: Date(timeIntervalSince1970: 200), pending: 1), to: "A"); try store.add(Reading(date: Date(timeIntervalSince1970: 100), pending: 0), to: "A"); try store.add(Reading(), to: "A")
         #expect(store.readings(of: "A").map(\.pending) == [0, 1]); #expect(store.readings(of: "B").isEmpty)
     }
-}
-
-private final class Counter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var n = 0
-    var count: Int { lock.withLock { n } }
-    func add() { lock.withLock { n += 1 } }
 }

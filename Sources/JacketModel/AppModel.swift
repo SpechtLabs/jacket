@@ -90,7 +90,16 @@ public enum LibraryState: Sendable, Equatable {
         if let data = try? Data(contentsOf: ticksFile), let t = try? JSONDecoder().decode(Ticks.self, from: data) { ticks = t }
         if let data = try? Data(contentsOf: historyFile), let h = try? JSONDecoder().decode([PastSync].self, from: data) { pastSyncs = h }
         podState = states.all().first
+        diagnostics.onFacts = { [weak self] facts in
+            guard let self else { return }
+            models.remember(facts)
+            knownModels = models.all
+        }
+        knownModels = models.all
     }
+    private var models: ModelStore { ModelStore(home: home) }
+    /// What a diagnosis found out about iPods that have no order number on file, by GUID.
+    private var knownModels: [String: PodModel] = [:]
 
     public static var standardHome: URL { URL.applicationSupportDirectory.appending(path: "jacket", directoryHint: .isDirectory) }
     private var ticksFile: URL { home.appending(path: "ticks.json") }
@@ -338,6 +347,8 @@ public enum LibraryState: Sendable, Equatable {
         case .none: ejectedID = nil; ejectProblem = nil; podProblem = nil
         case .withoutDisk: break
         case .pod(let p):
+            // The command-line tool may have asked it since.
+            knownModels = models.all
             if p.id != before { ejectedID = nil; ejectProblem = nil; startFresh = false; latest = nil; syncProblem = nil; podProblem = nil }
             podState = p.state
             if let s = p.state { try? states.save(s) }
@@ -348,10 +359,10 @@ public enum LibraryState: Sendable, Equatable {
         }
         diagnostics.connected(connectedPod)
         refresh()
-        diagnose()
     }
 
-    /// Looks at the iPod's health if the page about it is open and there's something new to look at.
+    /// Looks at the iPod's health when somebody opens the page about it. Connecting an iPod isn't enough, even with the page
+    /// open: a diagnosis sends the iPod a request, and that's for the person to start.
     private func diagnose() { if screen == .diagnostics, !isSyncing, !isBusy, !isEjecting { diagnostics.lookIfNeeded() } }
     public var canTest: Bool { connectedPod != nil && !isSyncing && !isBusy && !isEjecting && !diagnostics.isBusy }
     public func checkHealthAgain() { if canTest { diagnostics.look() } }
@@ -387,7 +398,12 @@ public enum LibraryState: Sendable, Equatable {
     // MARK: Which iPod it is
 
     /// The iPod that's connected, or the last known one.
-    public var podModel: PodModel { connectedPod?.model ?? podState?.model ?? .unknown }
+    public var podModel: PodModel { known(connectedPod?.model ?? podState?.model ?? .unknown) }
+    /// Adds what an earlier diagnosis found out, unless what's on file already says more or something else.
+    private func known(_ model: PodModel) -> PodModel {
+        guard model.finish == nil, let k = podID.flatMap({ knownModels[$0] }), model.generation == .unknown || model.generation.candidates.contains(k.generation) else { return model }
+        return k
+    }
 
     /// The case colour to draw. Nil if it isn't known; then the plain one is drawn.
     public var podFinish: PodModel.Finish? {

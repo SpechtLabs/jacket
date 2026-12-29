@@ -93,18 +93,23 @@ public enum GatherStage: String, Sendable, CaseIterable { case identity, disk, m
 }
 
 extension Facts {
+    public static let askThePod: @Sendable (URL) -> Lookup<SysInfo> = { volume in
+        do throws(SysInfoFailure) { return .found(try DiskRegistry.readSysInfo(behind: volume)) } catch { return .missing(error.description) }
+    }
+
     /// Looks at an iPod. Reads only, and leaves no access dates behind. Blocks, so it runs on a thread of its own;
     /// a disk that doesn't answer ends a step with "not available" and not the whole diagnosis.
-    public static func gather(_ pod: Pod, readings: [Reading] = [], limit: Double = 600, onStage: @escaping @Sendable (GatherStage) -> Void = { _ in }) async throws -> Facts {
+    ///
+    /// This is the only place that sends the iPod a request of jacket's own, so call it only when somebody asked for a
+    /// diagnosis, and hold the iPod's ``PodLock`` meanwhile. `ask` is the request, for tests.
+    public static func gather(_ pod: Pod, readings: [Reading] = [], limit: Double = 600, ask: @escaping @Sendable (URL) -> Lookup<SysInfo> = Facts.askThePod, onStage: @escaping @Sendable (GatherStage) -> Void = { _ in }) async throws -> Facts {
         /// Runs a step; nil if the disk doesn't answer.
         func step<T: Sendable>(_ s: GatherStage, limit: Double, _ work: @escaping @Sendable () -> T) async throws -> T? {
             onStage(s)
             do { return try await DiskThread.run(limit: limit, work) } catch is NoAnswer { return nil }
         }
         let volume = pod.layout.volume
-        let live: Lookup<SysInfo> = try await step(.identity, limit: 30) {
-            do throws(SysInfoFailure) { return .found(try DiskRegistry.readSysInfo(behind: volume)) } catch { return .missing(error.description) }
-        } ?? .missing("the iPod didn't answer within 30 seconds")
+        let live: Lookup<SysInfo> = try await step(.identity, limit: 30) { ask(volume) } ?? .missing("the iPod didn't answer within 30 seconds")
 
         struct Disk: Sendable { var registry: DiskRegistry?, stored: SysInfo?, text: [String: String], fs: (type: String, journaled: Bool, cluster: Int), rockbox: Bool }
         let disk = try await step(.disk, limit: 60) {

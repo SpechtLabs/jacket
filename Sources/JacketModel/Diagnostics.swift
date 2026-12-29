@@ -28,9 +28,13 @@ import PodSync
     private var pod: ConnectedPod?
     /// The iPod the facts belong to.
     private var factsID: String?
-    private var isOutdated = false
+    /// Something happened to the iPod since the report was made.
+    public private(set) var isOutdated = false
     @ObservationIgnored private var test: (any DiskTest)?
     @ObservationIgnored private var looking: Task<Void, Never>?
+
+    /// Called with everything that was found out, each time.
+    @ObservationIgnored var onFacts: ((Facts) -> Void)?
 
     init(backend: any Backend, store: ReadingStore) { self.backend = backend; self.store = store }
 
@@ -75,7 +79,8 @@ import PodSync
                 facts = found
                 factsID = pod.id
                 rebuild()
-            } catch is CancellationError { isOutdated = true } catch { problem = Wording.gate(error) }
+                onFacts?(found)
+            } catch is CancellationError { isOutdated = true } catch { problem = Wording.sync(error) }
         }
     }
 
@@ -164,16 +169,16 @@ private final class LockedTest: DiskTest, Sendable {
 
 extension LiveBackend {
     public func gather(_ expected: ConnectedPod, onStage: @escaping @Sendable (GatherStage) -> Void) async throws -> Facts {
-        try await Facts.gather(try await DiskThread.run(limit: 60) { try pod(expected) }, onStage: onStage)
+        // A sync has the iPod to itself, also one from the command line.
+        let lock = try FireWireGUID(expected.id).map { try PodLock($0, folder: workFolder) }
+        defer { lock?.release() }
+        return try await Facts.gather(try await DiskThread.run(limit: 60) { try pod(expected) }, ask: ask, onStage: onStage)
     }
 
     public func readTest(_ plan: ReadPlan, on expected: ConnectedPod) throws -> any DiskTest {
         let volume = expected.volume, lock = try FireWireGUID(expected.id).map { try PodLock($0, folder: workFolder) }
         return LockedTest(ReadTest(plan, reader: UncachedReader(volume: volume)) { DiskRegistry(behind: volume)?.counters }, lock)
     }
-
-    /// Apple's serial number from the iPod itself, or nil after a second and a half.
-    public static let askForSerialNumber: @Sendable (URL) -> String? = { DiskRegistry.serialNumber(behind: $0) }
 
     /// Reading a file leaves a date on the iPod's disk otherwise.
     public static func leaveNoAccessDates() { DiskThread.leaveNoAccessDatesAnywhere() }

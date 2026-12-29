@@ -54,9 +54,13 @@ import Testing
         m.testDisk(.quick); m.checkHealthAgain(); m.show(.diagnostics)
         #expect(!m.diagnostics.isBusy)
         m.stop()
-        // What it said about the music is old now, so it looks again by itself.
+        // What it said about the music is old now. It says so, and looks again when the page is opened the next time.
+        try #require(await wait { !m.isSyncing })
+        #expect(!m.diagnostics.isBusy); #expect(m.diagnostics.isOutdated)
         let before = m.diagnostics.report?.date
-        try #require(await wait { !m.isSyncing && m.diagnostics.report?.date != before })
+        m.show(.pod); m.show(.diagnostics)
+        try #require(await wait { m.diagnostics.report?.date != before })
+        #expect(!m.diagnostics.isOutdated)
     }
 
     @Test func readingsAreKeptAfterUnplugging() async throws {
@@ -71,6 +75,59 @@ import Testing
         #expect(ReadingStore(folder: m.home.appending(path: "Diagnostics")).readings(of: DemoBackend.guid.description).count == 1)
         m.diagnostics.remove(m.diagnostics.readings[0].id)
         #expect(m.diagnostics.readings.isEmpty)
+    }
+
+    /// The iPod gets a request from jacket only when somebody wants a diagnosis.
+    @Test func connectingSendsNoRequest() async throws {
+        let image = try DiskImage(.hfsPlusJournaled), home = Scratch(), asked = Requests()
+        try FakePod.make(at: image.volume)
+        // Like most iPods, it doesn't say on its disk which colour it has.
+        try Data("FirewireGuid: 0x\(Sample.guid)\n".utf8).write(to: PodLayout(volume: image.volume).device.appending(path: "SysInfo"))
+        let backend = LiveBackend(home: home.url, onlyVolume: image.volume) { _ in asked.add(); return .found(SysInfo(values: ["SerialNumber": "8K0230ZZ9ZU"])) }
+        func start() async throws -> AppModel {
+            let m = AppModel(backend: backend, preferences: Preferences(inMemory: ()), home: home.url)
+            m.start()
+            try #require(await wait { m.connectedPod != nil })
+            // Otherwise the question about the unknown iPod opens its page each time.
+            m.decide(use: true)
+            return m
+        }
+        let m = try await start()
+        #expect(m.podFinish == nil); #expect(m.connectedPod?.problem == nil)
+        m.appBecameActive()
+        // Connected again, once with the page open.
+        for screen in [Screen.pod, .changes] { m.show(screen); m.received(.none); m.received(await backend.currentDevice()) }
+        #expect(asked.count == 0)
+
+        // While something else has the iPod to itself, not even then.
+        let lock = try PodLock(Sample.guid, folder: home.url.appending(path: "Work"))
+        m.show(.diagnostics)
+        try #require(await wait { m.diagnostics.problem != nil })
+        #expect(asked.count == 0); #expect(m.diagnostics.problem!.contains("is running")); #expect(m.diagnostics.report == nil)
+        lock.release()
+        m.checkHealthAgain()
+        try #require(await wait { m.diagnostics.report != nil })
+        #expect(asked.count == 1); #expect(m.podFinish == .init(.black)); #expect(m.podDescription == "iPod classic 160 GB (late 2009), black")
+
+        m.received(.none); m.received(await backend.currentDevice())
+        #expect(m.screen == .diagnostics); #expect(!m.diagnostics.isBusy); #expect(asked.count == 1)
+        // And it's still black the next day.
+        let later = try await start()
+        #expect(later.podFinish == .init(.black)); #expect(asked.count == 1)
+    }
+
+    /// A sync can't start while the iPod is being asked and read.
+    @Test func gatheringHoldsTheLock() async throws {
+        let s = Scratch(), volume = s.folder("pod"), home = s.folder("home"), gate = DispatchSemaphore(value: 0), asked = Requests()
+        let pod = try FakePod.make(at: volume)
+        let backend = LiveBackend(home: home, onlyVolume: volume) { _ in asked.add(); gate.wait(); return .missing("no answer") }
+        guard case .pod(let connected) = await backend.currentDevice() else { Issue.record("not found"); return }
+        let facts = Task { try await backend.gather(connected) { _ in } }
+        #expect(await wait { asked.count == 1 })
+        #expect(throws: SyncError.alreadyRunning) { try PodLock(pod.guid!, folder: home.appending(path: "Work")) }
+        gate.signal()
+        _ = try await facts.value
+        try PodLock(pod.guid!, folder: home.appending(path: "Work")).release()
     }
 
     @Test func realFilesStayAsTheyAre() async throws {
@@ -95,4 +152,11 @@ import Testing
         #expect(content(volume) == before)
         #expect(await wait(5) { (try? PodLock(pod.guid!, folder: home.appending(path: "Work")))?.release() != nil })
     }
+}
+
+private final class Requests: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    var count: Int { lock.withLock { n } }
+    func add() { lock.withLock { n += 1 } }
 }

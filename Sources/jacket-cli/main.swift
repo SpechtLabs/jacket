@@ -104,7 +104,7 @@ func describe(_ e: any Error) -> String {
     case GateError.notReproducible(let at): "The database holds something jacket would change by accident (byte \(at)). jacket won't write to it."
     case GateError.notEmpty: "There's music on this iPod already."
     case GateError.changedSinceCheck, SyncError.planOutdated: "The iPod changed since it was checked. Try again."
-    case SyncError.alreadyRunning: "Another sync with this iPod, or a test of its disk, is running."
+    case SyncError.alreadyRunning: "A sync with this iPod is running, or jacket is testing its disk. Try again when that's over."
     case SyncError.databaseChangedByOthers: "Another program changed the iPod's database during the sync. jacket stopped without overwriting it."
     case SyncError.tooMuchSelected(let n): "The selection doesn't fit: \(size(n)) too much."
     case SyncError.podFailed(let why): "The iPod stopped taking data: \(why). Everything up to the last database write is on it."
@@ -155,12 +155,13 @@ func diagnose(_ args: Arguments) async throws {
     let pod = try args.pod()
     let kind = try args.options["--read-test"].map { v in guard let k = ReadPlan.Kind(rawValue: v) else { throw fail("--read-test takes quick or full") }; return k }
     let readings = pod.guid.map { ReadingStore(folder: args.home.appending(path: "Diagnostics", directoryHint: .isDirectory)).readings(of: $0.description) } ?? []
-    var facts = try await Facts.gather(pod, readings: readings) { warn($0.text + "...") }
+    // Neither asks nor reads while a sync is running. The lock also holds against the app.
+    let lock = try pod.guid.map { try PodLock($0, folder: args.work) }
+    defer { lock?.release() }
+    var facts = try await Facts.gather(pod, readings: readings, onStage: { warn($0.text + "...") })
+    ModelStore(home: args.home).remember(facts)
 
     if let kind {
-        // A sync and a test would only get in each other's way. The lock also holds against the app.
-        let lock = try pod.guid.map { try PodLock($0, folder: args.work) }
-        defer { lock?.release() }
         let plan = facts.plan(kind), volume = pod.layout.volume
         guard plan.bytes > 0 else { throw fail("There are no songs to read.") }
         warn(kind == .quick ? "Reading samples of \(size(plan.musicBytes)) of music for about a minute. Ctrl-C ends the test."

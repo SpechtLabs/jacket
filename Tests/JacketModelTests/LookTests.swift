@@ -54,12 +54,12 @@ import Testing
     }
 }
 
-/// The colour of a real iPod whose files say nothing, over the serial number it's asked for.
+/// Looking at an iPod never sends it a request. DiagnosticsTests has the other half.
 @Suite struct SerialNumberTests {
-    @Test func aFolderIsNeverAsked() async throws {
+    @Test func lookingDoesntAsk() async throws {
         let s = Scratch()
         try FakePod.make(at: s.url)
-        let backend = LiveBackend(home: s.url, onlyVolume: s.url) { _ in Issue.record("asked a folder"); return nil }
+        let backend = LiveBackend(home: s.url, onlyVolume: s.url) { _ in Issue.record("asked without being told to"); return .missing("") }
         guard case .pod(let pod) = await backend.currentDevice() else { Issue.record("no iPod"); return }
         #expect(pod.model == PodModel(orderNumber: "MC293") && pod.state?.model == pod.model)
     }

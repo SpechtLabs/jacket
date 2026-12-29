@@ -61,15 +61,15 @@ public protocol Backend: Sendable {
 /// The real thing. Every write goes through ``WriteAccess`` and after a backup.
 public struct LiveBackend: Backend {
     public let isDemo = false
-    private let home: URL
+    let home: URL
     /// For tests: a folder that plays the iPod. Real iPods aren't looked for then.
     private let onlyVolume: URL?
 
-    /// Asks the iPod with this volume for Apple's serial number. It gives away the colour when no order number is on file.
-    private let serialNumber: @Sendable (URL) -> String?
+    /// The one request jacket sends to an iPod, and only for a diagnosis. Never when one is connected.
+    let ask: @Sendable (URL) -> Lookup<SysInfo>
 
-    public init(home: URL, onlyVolume: URL? = nil, serialNumber: @escaping @Sendable (URL) -> String? = { _ in nil }) {
-        self.home = home; self.onlyVolume = onlyVolume; self.serialNumber = serialNumber
+    public init(home: URL, onlyVolume: URL? = nil, ask: @escaping @Sendable (URL) -> Lookup<SysInfo> = Facts.askThePod) {
+        self.home = home; self.onlyVolume = onlyVolume; self.ask = ask
     }
 
     private var backups: BackupStore { BackupStore(folder: home.appending(path: "Backups", directoryHint: .isDirectory)) }
@@ -110,9 +110,6 @@ public struct LiveBackend: Backend {
     /// Tries the gate and reads the iPod.
     private func look(_ pod: Pod) -> Device {
         var out = ConnectedPod(id: pod.id, name: pod.volumeName, volume: pod.layout.volume, state: nil, model: pod.model, finderMaySync: pod.usb != nil)
-        if out.model.finish == nil, let usb = pod.usb, usb.isIPod, let serial = serialNumber(pod.layout.volume) {
-            out.model = PodModel.identify(usbProduct: usb.productID, orderNumber: pod.modelNumber, serialNumber: serial)
-        }
         // The gate comes first: it may finish a replacement of the database that a power cut stopped.
         var refusal: (any Error)?
         do { _ = try WriteAccess.checking(pod) } catch { refusal = error }
