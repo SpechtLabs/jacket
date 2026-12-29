@@ -420,6 +420,8 @@ A `Settings` scene with one `Form`, `.formStyle(.grouped)`.
 | Conversion | Picker | "Opus becomes: AAC 256 kbit/s / AAC 192 kbit/s" |
 | | Text | "FLAC becomes Apple Lossless with the same audio. MP3 and AAC are copied as they are." |
 | Editions | Toggle | "Leave smaller editions at home when a fuller one is ticked" (on) |
+| Before a sync | Toggle | "Sync when an iPod is connected" (off) |
+| | Text | "Works while jacket is open. The first sync of an iPod is always yours to start, and jacket asks before it removes many songs." |
 | After a sync | Toggle | "Eject the iPod when a sync finishes" (off) |
 | | Toggle | "Show a notification" (on) |
 | Destination | Picker | "Write to: the iPod / a folder for Finder to sync" |

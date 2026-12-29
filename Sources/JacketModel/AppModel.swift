@@ -78,6 +78,9 @@ public enum LibraryState: Sendable, Equatable {
     private var syncProblem: String?
     private var podProblem: String?
     private var isBusy = false
+    private var automatic = AutomaticSync.off
+    /// The first thing the monitor reports is what's there already. Only an iPod that's plugged in later starts a sync by itself.
+    @ObservationIgnored private var knowsDevices = false
     @ObservationIgnored private var control: SyncControl?
     @ObservationIgnored private var deviceTask: Task<Void, Never>?
     @ObservationIgnored private var lateDevice: Task<Void, Never>?
@@ -161,6 +164,7 @@ public enum LibraryState: Sendable, Equatable {
             } catch {
                 guard let self, number == scanNumber else { return }
                 libraryState = .unreachable(root.path)
+                automatic = .off
                 refresh()
             }
         }
@@ -170,13 +174,14 @@ public enum LibraryState: Sendable, Equatable {
         library = found
         libraryFolder = found.root
         preferences.libraryPath = found.root.path
-        guard !found.tracks.isEmpty else { libraryState = .empty; catalog = Catalog(); refresh(); return }
+        guard !found.tracks.isEmpty else { libraryState = .empty; catalog = Catalog(); automatic = .off; refresh(); return }
         catalog = Catalog(found)
         ticks.learn(catalog)
         save(ticks, to: ticksFile)
         if !preferences.hasSeenWelcome { showsWelcome = true; preferences.hasSeenWelcome = true }
         libraryState = .ready
         refresh()
+        syncByItself()
     }
 
     public var isLibraryScreen: Bool { screen != .changes && screen != .pastSyncs && screen != .pod && screen != .diagnostics }
@@ -199,6 +204,8 @@ public enum LibraryState: Sendable, Equatable {
         undo?.registerUndo(withTarget: self) { model in MainActor.assumeIsolated { model.apply(ticks: old, name: name, undo: undo) } }
         undo?.setActionName(name)
         ticks = new
+        // Somebody is choosing music. The sync waits for them.
+        automatic = .off
         save(ticks, to: ticksFile)
         latest = nil
         refresh()
@@ -345,7 +352,8 @@ public enum LibraryState: Sendable, Equatable {
 
     func received(_ new: Device) {
         // The engine notices by itself when the iPod goes away during a sync.
-        guard !isSyncing else { return }
+        guard !isSyncing else { knowsDevices = true; return }
+        defer { knowsDevices = true }
         lateDevice?.cancel()
         isMounting = false
         if case .withoutDisk(let pod) = new, ejectedID == nil, !isWithoutDisk {
@@ -355,12 +363,38 @@ public enum LibraryState: Sendable, Equatable {
             lateDevice = Task { [weak self, mountPatience] in try? await Task.sleep(for: mountPatience); if !Task.isCancelled { self?.settle(new) } }
             return
         }
+        let before = connectedPod?.id
         settle(new)
+        if knowsDevices, let pod = connectedPod, pod.id != before { arrived(pod) }
     }
+
+    // MARK: Syncing by itself
+
+    private enum AutomaticSync: Equatable { case off, waiting(pod: String), held(pod: String) }
+
+    /// An iPod was plugged in. The library is read again first, or the sync would miss what's new since the app was opened.
+    private func arrived(_ pod: ConnectedPod) {
+        guard preferences.syncOnConnect, libraryFolder != nil, let s = pod.state, pod.problem == nil else { return }
+        // The first sync is for the person to start: it takes long, and there's something to decide.
+        guard !s.jacketTracks.isEmpty, s.lastSync != nil, !isLeftAlone else { return }
+        automatic = .waiting(pod: pod.id)
+        openLibrary(mounting: true)
+    }
+
+    private func syncByItself() {
+        guard case .waiting(let id) = automatic else { return }
+        automatic = .off
+        guard preferences.syncOnConnect, let plan, connectedPod?.id == id, syncButton.isEnabled, syncButton.role == .sync, !startFresh, plan.otherLibrary == nil else { return }
+        if Self.removesALot(plan, of: podState?.jacketTracks.count ?? 0) { automatic = .held(pod: id) } else { sync() }
+    }
+
+    /// More than an album or two, or a good part of a small collection. That may be a library that isn't complete right now.
+    static func removesALot(_ plan: SyncPlan, of songs: Int) -> Bool { plan.removals.count > 25 || plan.removals.count * 4 > songs }
 
     private func settle(_ new: Device) {
         let before = connectedPod?.id
         device = new
+        if connectedPod?.id != before { automatic = .off }
         isMounting = false
         switch new {
         case .none:
@@ -532,6 +566,7 @@ public enum LibraryState: Sendable, Equatable {
         runningRows = changeRows
         running = RunningSync(plan)
         latest = nil; syncProblem = nil; ejectProblem = nil; showsWelcome = false
+        automatic = .off
         diagnostics.outdate()
         // From the iPod's page the sync is watched there, from anywhere else in the list.
         if screen != .pod { screen = .changes }
@@ -700,6 +735,10 @@ public enum LibraryState: Sendable, Equatable {
             }
             if isLeftAlone || isUnknown { out.append(Note("alone", .info, "jacket leaves this iPod alone", "It has music from another library.", [.usePod])) }
         }
+        if case .waiting = automatic { out.append(Note("automatic", .info, "jacket is reading your library, then it syncs", "It starts by itself, because you chose that in Settings.", [.dontSync])) }
+        if case .held = automatic, let n = plan?.removals.count, n > 0 {
+            out.append(Note("held", .warning, "jacket didn't sync by itself", "It would remove \(Wording.count(n, "track")) from \(podName). If you didn't expect that, check whether your library is complete.", (screen == .changes ? [] : [.showChanges]) + [.sync]))
+        }
         if let podProblem { out.append(Note("pod", .warning, "That didn't work", podProblem)) }
         if let syncProblem { out.append(Note("sync", .warning, "The sync ended early", syncProblem, [.dismiss("sync")])) }
         if let latest { out += Self.notes(after: latest, changesLeft: changeCount) }
@@ -755,6 +794,7 @@ public enum LibraryState: Sendable, Equatable {
         case .finderIsOff: if let p = connectedPod, needsFinderCheck { preferences.finderChecked.append(p.id); answers += 1 }
         case .tryExperimental: if let p = connectedPod, needsConsent { preferences.experimentalAccepted.append(p.id); answers += 1 }
         case .dontErase: dontErase()
+        case .dontSync: automatic = .off
         case .dismiss("small"): if let p = connectedPod { preferences.smallStartDismissed.append(p.id); answers += 1 }
         case .usePod: if let p = connectedPod { startFresh = false; preferences.podDecisions[p.id] = nil; refresh(); show(.pod) }
         case .leavePodAlone: decide(use: false)
@@ -782,6 +822,7 @@ public enum LibraryState: Sendable, Equatable {
     public var aacBitRate: Int { get { setting { preferences.aacBitRate } } set { change { preferences.aacBitRate = newValue } } }
     public var skipsSmallerEditions: Bool { get { setting { preferences.skipSmallerEditions } } set { change { preferences.skipSmallerEditions = newValue } } }
     public var ejectsAfterSync: Bool { get { setting { preferences.ejectAfterSync } } set { preferences.ejectAfterSync = newValue; settingsVersion += 1 } }
+    public var syncsOnConnect: Bool { get { setting { preferences.syncOnConnect } } set { preferences.syncOnConnect = newValue; if !newValue { automatic = .off }; settingsVersion += 1 } }
     public var showsAlbumsAsGrid: Bool { get { setting { preferences.albumsAsGrid } } set { preferences.albumsAsGrid = newValue; settingsVersion += 1 } }
     public var notifies: Bool { get { setting { preferences.notify } } set { preferences.notify = newValue; settingsVersion += 1 } }
 }

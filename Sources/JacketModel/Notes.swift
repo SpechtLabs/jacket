@@ -2,7 +2,7 @@ import Foundation
 
 public enum NoteAction: Sendable, Hashable {
     case retryLibrary, chooseLibrary, rescan, showChanges, showSelection, showPodInFinder, showFailed, sync, showDiagnostics
-    case openFinder, finderIsOff, tryExperimental, dontErase, usePod, leavePodAlone, setUpPod, tryEject, checkPod
+    case openFinder, finderIsOff, tryExperimental, dontErase, usePod, leavePodAlone, setUpPod, tryEject, checkPod, dontSync
     case dismiss(String)
 
     public var label: String {
@@ -15,6 +15,7 @@ public enum NoteAction: Sendable, Hashable {
         case .showPodInFinder: "Open the iPod in Finder"
         case .showFailed, .showDiagnostics: "Show"
         case .sync: "Sync"
+        case .dontSync: "Don't Sync"
         case .openFinder: "Open the Finder"
         case .finderIsOff: "It's Off"
         case .tryExperimental: "Try It"

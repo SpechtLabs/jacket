@@ -17,6 +17,7 @@ public final class Preferences {
     var aacBitRate: Int { get { get("aacBitRate") ?? 256 } set { set(newValue, "aacBitRate") } }
     var skipSmallerEditions: Bool { get { get("skipSmallerEditions") ?? true } set { set(newValue, "skipSmallerEditions") } }
     var ejectAfterSync: Bool { get { get("ejectAfterSync") ?? false } set { set(newValue, "ejectAfterSync") } }
+    var syncOnConnect: Bool { get { get("syncOnConnect") ?? false } set { set(newValue, "syncOnConnect") } }
     var albumsAsGrid: Bool { get { get("albumsAsGrid") ?? true } set { set(newValue, "albumsAsGrid") } }
     var notify: Bool { get { get("notify") ?? true } set { set(newValue, "notify") } }
     var hasSeenWelcome: Bool { get { get("hasSeenWelcome") ?? false } set { set(newValue, "hasSeenWelcome") } }
