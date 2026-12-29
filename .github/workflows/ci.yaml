@@ -83,8 +83,11 @@ jobs:
 
       # They make their own music, databases and disk images. The comparison
       # with libgpod needs Docker, which these runners don't have.
+      #
+      # `script` gives them a terminal. Without one, Swift keeps the results to
+      # itself until a whole group of tests is done, which can take ten minutes.
       - name: Test
-        run: swift test
+        run: script -q /dev/null swift test < /dev/null
 
       # The disk image as a release would make it, signed for nobody.
       - name: Build the disk image
@@ -92,6 +95,9 @@ jobs:
 
       - name: Open every screen of the app
         run: JOBS=3 scripts/launch-check.sh --quick dist/stage/jacket.app
+
+      - name: Install and remove it with Homebrew
+        run: scripts/cask-check.sh 0.0.0 dist/jacket-0.0.0.dmg
 
       - name: Keep it for a week, to try a pull request
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

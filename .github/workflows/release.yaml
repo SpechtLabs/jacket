@@ -1,7 +1,8 @@
 name: Release
 
 # release-please keeps a pull request open with the next version and its
-# changelog. Merging it tags the release, and the dmg job adds the disk image.
+# changelog. Merging it tags the release, the dmg job adds the disk image, and
+# the homebrew job tells SpechtLabs/homebrew-tap about it.
 #
 # With the six secrets below, the app is signed with a Developer ID and
 # notarized by Apple, and opens like any other. Without them it's still
@@ -13,6 +14,8 @@ name: Release
 #   NOTARY_KEY                 App Store Connect API key, the .p8 file's text
 #   NOTARY_KEY_ID
 #   NOTARY_ISSUER_ID
+#
+# HOMEBREW_TAP_GITHUB_TOKEN, the organization's secret, may write to the tap.
 on:
   push:
     branches:
@@ -74,6 +77,9 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+    outputs:
+      sha256: ${{ steps.publish.outputs.sha256 }}
+      notarized: ${{ steps.publish.outputs.notarized }}
     env:
       TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag }}
     steps:
@@ -135,9 +141,65 @@ jobs:
       # The second copy has no version in its name, so that the link to the
       # newest release never changes.
       - name: Add it to the release
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           cp "dist/jacket-${TAG#v}.dmg" dist/jacket.dmg
           gh release upload "$TAG" dist/*.dmg dist/*.sha256 --clobber
+          echo "sha256=$(cut -d' ' -f1 "dist/jacket-${TAG#v}.dmg.sha256")" >> "$GITHUB_OUTPUT"
+          echo "notarized=$([ -n "${NOTARY_KEY_PATH:-}" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  # Only a notarized app: Homebrew marks what it installs as downloaded, and
+  # macOS would refuse to open another one.
+  homebrew:
+    name: Homebrew cask
+    needs: [release-please, dmg]
+    if: always() && needs.dmg.result == 'success' && needs.dmg.outputs.notarized == 'true'
+    runs-on: ubuntu-latest
+    # Two releases in a row must not push to the tap at the same time.
+    concurrency:
+      group: homebrew-tap
+      cancel-in-progress: false
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag }}
+      SHA256: ${{ needs.dmg.outputs.sha256 }}
+    steps:
+      - name: Checkout the release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Checkout the tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: SpechtLabs/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          path: tap
+
+      - name: Update the cask
+        run: |
+          set -euo pipefail
+          cask=tap/Casks/jacket.rb
+          version="${TAG#v}"
+          # Building an old release again must not take people back to it.
+          current="$(sed -n 's/^  version "\(.*\)"$/\1/p' "$cask" 2>/dev/null || true)"
+          newest="$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -1)"
+          if [ "$newest" != "$version" ]; then
+            echo "::warning::The tap has $current already, so $version stays out of it"
+            exit 0
+          fi
+          scripts/cask.sh "$version" "$SHA256" > "$RUNNER_TEMP/jacket.rb"
+          mv "$RUNNER_TEMP/jacket.rb" "$cask"
+          cd tap
+          git add Casks/jacket.rb
+          if git diff --cached --quiet; then
+            echo "The tap has $version already"
+            exit 0
+          fi
+          git config user.name "jacket release"
+          git config user.email "bot@specht-labs.de"
+          git commit -m "Brew cask update for jacket version $TAG"
+          git push

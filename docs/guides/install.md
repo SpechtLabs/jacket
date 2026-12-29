@@ -8,6 +8,14 @@ permalink: /guides/install/
 
 jacket runs on macOS 26 and newer, on Apple silicon and Intel.
 
+## With Homebrew
+
+```shell
+brew install --cask spechtlabs/tap/jacket
+```
+
+`brew upgrade --cask jacket` brings the next version, and `brew uninstall --cask jacket` removes the app. The backups of your iPod stay where they are, unless you add `--zap`, which moves them to the bin.
+
 ## From the disk image
 
 1. Download **jacket.dmg** from the [newest release](https://github.com/SpechtLabs/jacket/releases/latest).
@@ -46,4 +54,4 @@ The first time jacket opens the iPod or a library on a network drive, macOS asks
 
 ## Update and remove
 
-To update, replace the app with the new one. To remove it, move it to the bin, and with it `~/Library/Application Support/jacket`, which holds the backups of your iPod. The iPod keeps playing without jacket.
+If you didn't use Homebrew, replace the app with the new one to update. To remove it, move it to the bin, and with it `~/Library/Application Support/jacket`, which holds the backups of your iPod. The iPod keeps playing without jacket.
