@@ -65,6 +65,20 @@ import TestSupport
         #expect(Pod(at: image.volume) == nil)
     }
 
+    /// `statfs` on a folder answers with the disk it's on, here the Mac's own. Doesn't eject anything.
+    @Test func onlyAVolumeOfItsOwnCanBeEjected() throws {
+        func canBeEjected(_ pod: Pod) -> Bool {
+            var fs = statfs()
+            return statfs(pod.layout.volume.path, &fs) == 0 && pod.isMounted(fs)
+        }
+        let s = Scratch(), image = try DiskImage(.hfsPlusJournaled)
+        #expect(try !canBeEjected(FakePod.make(at: s.url)))
+        #expect(try canBeEjected(FakePod.make(at: image.volume)))
+        let inside = image.volume.appending(path: "copy", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+        #expect(try !canBeEjected(FakePod.make(at: inside)))
+    }
+
     @Test func pathsStayInTheMusicFolder() {
         let l = PodLayout(volume: URL(filePath: "/Volumes/X"))
         #expect(l.file("iPod_Control/Music/F00/a.mp3")?.path == "/Volumes/X/iPod_Control/Music/F00/a.mp3")
