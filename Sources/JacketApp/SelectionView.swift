@@ -7,8 +7,9 @@ struct SelectionView: View {
     @Environment(\.undoManager) private var undo
     @State private var expanded: Set<String> = []
     @State private var columns = Columns.all
-    @FocusState private var isFocused: Bool
-    /// The keyboard belongs to the table, but the new one doesn't have it yet.
+    /// The table that has the keyboard, named by its columns.
+    @FocusState private var focused: Columns?
+    /// The keyboard belongs to the table, but the current one doesn't have it yet.
     @State private var owesFocus = false
 
     /// What matters least goes first when the window gets narrow.
@@ -22,20 +23,26 @@ struct SelectionView: View {
             table
                 // A new table for other columns. Taking one out of a table on the screen crashes AppKit if it happens to be
                 // working out its size at that moment, which it often is when scroll bars always show.
+                .focused($focused, equals: columns)
                 .id(columns)
-                .focused($isFocused)
                 .onGeometryChange(for: Columns.self) { Columns(width: $0.size.width) } action: { now in
                     guard now != columns else { return }
-                    if isFocused { owesFocus = true }
+                    if focused != nil { owesFocus = true }
                     columns = now
                     // The new table goes on where the old one was.
-                    Task {
-                        if let id = model.selectedRows.first { reader.scrollTo(id, anchor: .center) }
-                        if owesFocus { isFocused = true }
-                    }
+                    Task { if let id = model.selectedRows.first { reader.scrollTo(id, anchor: .center) } }
                 }
         }
-        .onChange(of: isFocused) { if isFocused { owesFocus = false } }
+        // While the inspector slides in, the width goes back and forth and one table follows another. The keyboard can reach
+        // one that's on its way out, so only the current one counts, and it's asked until it has it.
+        .task(id: columns) {
+            for _ in 0..<40 where owesFocus {
+                focused = columns
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            }
+            owesFocus = false
+        }
+        .onChange(of: focused) { if focused == columns { owesFocus = false } }
         .overlay { EmptyRows() }
     }
 

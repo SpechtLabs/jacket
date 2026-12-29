@@ -26,7 +26,7 @@ import SwiftUI
             write(2, text.utf8Start, text.utf8CodeUnitCount)
             _exit(3)
         }
-        alarm(CommandLine.arguments.contains("--stress") ? 100 : 90)
+        alarm(CommandLine.arguments.contains("--stress") ? 170 : 90)
         NSApp.setActivationPolicy(.accessory)
         watcher = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: nil) { note in
             nonisolated(unsafe) let object = note.object
@@ -87,21 +87,24 @@ import SwiftUI
         if model.library != nil {
             model.show(.artists); await pause(); await pause()
             func table(in view: NSView) -> NSOutlineView? { view as? NSOutlineView ?? view.subviews.lazy.compactMap(table).first }
-            // The inspector may still be closing, which makes a new table as well.
-            var settled = table(in: view), quiet = 0
-            while quiet < 10 {
-                try? await Task.sleep(for: .milliseconds(100))
-                let now = table(in: view)
-                quiet = now === settled ? quiet + 1 : 0
-                settled = now
-            }
-            if let first = settled, let row = model.rows.first {
-                main.makeFirstResponder(first); try? await Task.sleep(for: .milliseconds(500))
-                let before = main.firstResponder === first, columns = first.numberOfColumns
-                model.selectedRows = [row.children.first?.id ?? row.id]; window.showsInspector = true
-                for _ in 0..<50 where table(in: view) === first || main.firstResponder !== table(in: view) { try? await Task.sleep(for: .milliseconds(100)) }
-                guard let now = table(in: view), main.firstResponder === now else { fail("the song table lost the keyboard when the inspector opened (had it: \(before), new table: \(table(in: view) !== first), has it now: \(main.firstResponder.map { "\(type(of: $0))" } ?? "nobody"))") }
-                guard first !== now || now.numberOfColumns == columns else { fail("the song table changed its columns in place") }
+            for _ in 0..<rounds {
+                // The inspector may still be closing, which makes a new table as well.
+                var settled = table(in: view), quiet = 0
+                while quiet < 10 {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    let now = table(in: view)
+                    quiet = now === settled ? quiet + 1 : 0
+                    settled = now
+                }
+                if let first = settled, let row = model.rows.first {
+                    main.makeFirstResponder(first); try? await Task.sleep(for: .milliseconds(500))
+                    let before = main.firstResponder === first, columns = first.numberOfColumns
+                    model.selectedRows = [row.children.first?.id ?? row.id]; window.showsInspector = true
+                    for _ in 0..<50 where table(in: view) === first || main.firstResponder !== table(in: view) { try? await Task.sleep(for: .milliseconds(100)) }
+                    guard let now = table(in: view), main.firstResponder === now else { fail("the song table lost the keyboard when the inspector opened (had it: \(before), new table: \(table(in: view) !== first), has it now: \(main.firstResponder.map { "\(type(of: $0))" } ?? "nobody"))") }
+                    guard first !== now || now.numberOfColumns == columns else { fail("the song table changed its columns in place") }
+                }
+                window.showsInspector = false
             }
         }
         guard openSettings() else { fail("no settings in the menu") }
