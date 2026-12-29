@@ -16,6 +16,12 @@ import TestSupport
         // Without a database nothing happens until someone asks for it.
         var r = try cli("sync", volume.path, root.path)
         #expect(r.status == 1); #expect(r.output.contains("initialize"))
+        // Not while something else, such as a disk test in the app, has the iPod.
+        let lock = try PodLock(Sample.guid, folder: URL(filePath: home).appending(path: "Work"))
+        r = try cli("initialize", volume.path, "My iPod")
+        #expect(r.status == 1); #expect(r.output.contains("A sync with this iPod is running"))
+        #expect(!FileManager.default.fileExists(atPath: PodLayout(volume: volume).itunes.path))
+        lock.release()
         #expect(try cli("initialize", volume.path, "My iPod").status == 0)
         r = try cli("inspect", volume.path)
         #expect(r.status == 0); #expect(r.output.contains("My iPod")); #expect(r.output.contains("0 tracks"))

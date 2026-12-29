@@ -103,7 +103,7 @@ public struct WriteAccess: Sendable {
     }
 
     /// Sets up an iPod that has no music: makes the folders and a signed, empty database. Refuses if there is any
-    /// track in a database or any file in the music folder, and on every model but the classic.
+    /// track in a database or any file in the music folder, and on every model but the classic. Call it while holding the iPod's lock.
     public static func initializing(_ pod: Pod, named name: String) throws -> WriteAccess {
         let (guid, capabilities) = try checkDevice(pod)
         guard !capabilities.isExperimental else { throw GateError.needsFinderSetup }

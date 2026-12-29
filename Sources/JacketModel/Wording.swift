@@ -188,6 +188,7 @@ public enum Wording {
         case GateError.unfinishedReplacement: "A save was cut off right before its end. Something else is using the iPod now; jacket finishes the save when that's over."
         case GateError.notEmpty: "There is music on it already."
         case GateError.changedSinceCheck: "It changed since jacket looked at it. Unplug it, plug it in and try again."
+        case SyncError.alreadyRunning: "A sync with this iPod is running, or jacket is testing its disk. Try again when that's over."
         case BackupError.copyDiffers, BackupError.damaged: "Its music database couldn't be backed up without errors, so nothing was changed."
         default: "\(e)"
         }
@@ -196,7 +197,6 @@ public enum Wording {
     static func sync(_ e: any Error) -> String {
         switch e {
         case SyncError.needsConsent: "jacket was never tried on this model, and you haven't agreed to it yet."
-        case SyncError.alreadyRunning: "A sync with this iPod is running, or jacket is testing its disk. Try again when that's over."
         case SyncError.planOutdated, GateError.changedSinceCheck: "The iPod changed since jacket looked at it. The list below is up to date now; sync again."
         case SyncError.databaseChangedByOthers: "Another app, probably Finder or Music, changed the iPod's music database. jacket stopped without overwriting it."
         case SyncError.tooMuchSelected(let n): "The selection is \(size(n)) too large."

@@ -174,7 +174,8 @@ public struct LiveBackend: Backend {
     public func setUp(_ expected: ConnectedPod, name: String) async throws {
         let backups = backups
         try await Self.blocking {
-            let pod = try pod(expected)
+            let pod = try pod(expected), lock = try pod.guid.map { try PodLock($0, folder: workFolder) }
+            defer { lock?.release() }
             _ = try backups.create(of: pod)
             _ = try WriteAccess.initializing(pod, named: name)
         }

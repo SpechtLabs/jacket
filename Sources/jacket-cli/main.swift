@@ -290,7 +290,9 @@ func main() async throws {
         if !missing.isEmpty { print("\(missing.count) files they mention are no longer on the iPod:\n" + missing.map { "  " + $0 }.joined(separator: "\n")) }
 
     case "initialize":
-        let pod = try args.pod(), name = try args.value(1, "the name"), access = try access(pod) { try WriteAccess.initializing($0, named: name) }
+        let pod = try args.pod(), name = try args.value(1, "the name"), lock = try pod.guid.map { try PodLock($0, folder: args.work) }
+        defer { lock?.release() }
+        let access = try access(pod) { try WriteAccess.initializing($0, named: name) }
         print("Set up. GUID \(access.guid).")
 
     case "plan":

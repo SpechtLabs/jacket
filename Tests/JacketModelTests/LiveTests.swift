@@ -95,6 +95,20 @@ import Testing
         #expect(backups.count >= 1 && m.podState?.tracks.isEmpty == true && m.syncButton.isEnabled)
     }
 
+    @Test func settingUpWaitsUntilNothingElseHasTheIPod() async throws {
+        let pod = try FakePod.make(at: volume, foreignTracks: 0)
+        try FileManager.default.removeItem(at: pod.layout.database)
+        // As a sync from the command line or a disk test does.
+        let lock = try PodLock(#require(pod.guid), folder: home.appending(path: "Work")), before = content(volume), m = await model()
+        m.setUpPod()
+        try #require(await wait { m.note("pod") != nil })
+        #expect(m.note("pod")?.text.contains("is running") == true); #expect(content(volume) == before); #expect(backups.isEmpty)
+        lock.release()
+        m.setUpPod()
+        try #require(await wait { m.connectedPod?.problem == nil })
+        #expect(m.podState?.tracks.isEmpty == true); #expect(m.note("pod") == nil)
+    }
+
     @Test func settingUpIsRefusedWhileMusicFilesAreThere() async throws {
         let pod = try FakePod.make(at: volume)
         try FileManager.default.removeItem(at: pod.layout.database)
