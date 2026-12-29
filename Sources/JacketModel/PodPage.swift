@@ -8,10 +8,13 @@ public struct PodPage: Sendable, Equatable {
         case waiting, mounting, withoutDisk
         case safeToUnplug
         /// Can't be written to.
-        case needsSetup, unreadable, refused
+        case needsSetup, blank, unreadable, refused
         /// Someone else's music on it: undecided, or decided to leave it alone.
         case stranger, leftAlone
-        case withoutLibrary, tooMuch, pending, upToDate
+        case withoutLibrary, tooMuch
+        /// Everything is ready, but nobody has said yet that the Finder leaves this iPod alone.
+        case finderCheck
+        case erasing, pending, upToDate
         case syncing, done
     }
     public var kind: Kind, headline: String, text: String
@@ -69,6 +72,7 @@ extension AppModel {
         }
         switch pod.problem {
         case .needsSetup: return page(.needsSetup, "This iPod has no music database yet", "jacket can set it up. That adds folders and an empty database, and removes nothing. What is there now is backed up first.")
+        case .blank: return page(.blank, "This iPod's disk is empty", Wording.blank)
         case .unreadable: return page(.unreadable, "jacket can't read this iPod's music database", "It may be damaged. jacket won't write to the iPod in this state, so nothing on it changes.")
         case .refused(let why): return page(.refused, "jacket won't write to this iPod", why)
         case nil: break
@@ -79,6 +83,8 @@ extension AppModel {
         if let latest, latest.report.ending == .complete, plan.isEmpty || latest.report.failures.count >= plan.count { return page(.done, "Done", latest.short + " Eject it before you unplug it.") }
         if plan.isEmpty { return page(.upToDate, "Up to date", "\(pod.name) matches your selection.") }
         if plan.space.isTooMuch { return page(.tooMuch, "That's \(Wording.size(-plan.space.freeAfter)) too much", "Untick some music, then sync.") }
+        if needsFinderCheck { return page(.finderCheck, Wording.finderTitle, Wording.finder) }
+        if isErasing { return page(.erasing, "Ready to erase and sync", Wording.plan(plan) + " Nothing has been deleted yet.") }
         let isFirst = pod.state?.tracks.isEmpty == true
         return page(.pending, isFirst ? "Ready for its first sync" : "Ready to sync", Wording.plan(plan) + (isFirst ? " A first sync can take hours. You can stop at any time and carry on later." : ""))
     }

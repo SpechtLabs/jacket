@@ -23,6 +23,13 @@ public final class Preferences {
     /// What the person said about iPods with music from elsewhere, by id: true to use them, false to leave them alone.
     var podDecisions: [String: Bool] { get { get("podDecisions") ?? [:] } set { set(newValue, "podDecisions") } }
 
+    /// iPods, by id, for which the person said that the Finder doesn't sync them.
+    var finderChecked: [String] { get { get("finderChecked") ?? [] } set { set(newValue, "finderChecked") } }
+    /// iPods that jacket made the database for.
+    var setUpHere: [String] { get { get("setUpHere") ?? [] } set { set(newValue, "setUpHere") } }
+    /// iPods for which the advice to start with one album was dismissed.
+    var smallStartDismissed: [String] { get { get("smallStartDismissed") ?? [] } set { set(newValue, "smallStartDismissed") } }
+
     /// The library folder. Follows it if it was moved. `mounting` may connect to a server and take a while, so call it off the main thread.
     nonisolated static func resolve(path: String?, bookmark: Data?, mounting: Bool) -> URL? {
         if let path, FileManager.default.fileExists(atPath: path) { return URL(filePath: path, directoryHint: .isDirectory) }

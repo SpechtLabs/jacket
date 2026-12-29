@@ -92,14 +92,15 @@ struct PodScreen: View {
         case .mounting: Image(systemName: "ellipsis").font(.system(size: 56, weight: .bold)).foregroundStyle(Color(white: 0.6)).symbolEffect(.variableColor.iterative, options: .repeating, isActive: !reduceMotion)
         case .withoutDisk: Image(systemName: "externaldrive.badge.questionmark").font(.system(size: 60, weight: .light)).foregroundStyle(Color(white: 0.6))
         case .safeToUnplug: message("checkmark", "Safe to unplug", nil)
-        case .needsSetup: message("music.note", "No music yet", nil)
+        case .needsSetup, .blank: message("music.note", "No music yet", nil)
         case .unreadable, .refused: message("lock", "Not touched", nil)
         case .stranger, .leftAlone:
             let songs = model.connectedPod?.state?.otherTracks.count ?? 0
             big(songs.formatted(.number.locale(Wording.locale)), "songs from elsewhere", nil)
         case .withoutLibrary, .upToDate: free("free")
         case .tooMuch: big("+" + Wording.size(-(model.plan?.space.freeAfter ?? 0)), "too much", nil)
-        case .pending: changes
+        case .pending, .finderCheck: changes
+        case .erasing: big((model.plan?.erased.count ?? 0).formatted(.number.locale(Wording.locale)), "songs will be erased", nil)
         case .syncing: syncing
         case .done: message("checkmark", "Done", Wording.size(model.podState?.freeSpace ?? 0) + " free")
         }

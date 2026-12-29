@@ -53,18 +53,26 @@ public enum Wording {
 
     public static let withoutDisk = "Open the iPod in Finder and tick \u{201C}Enable disk use\u{201D}, then plug it in again. If macOS asked whether jacket may use removable volumes, allow it in System Settings, Privacy & Security, Files and Folders."
 
+    public static let finderTitle = "Is the Finder's own syncing off?"
+    public static let finder = "It could replace what jacket puts on this iPod, and jacket can't read the setting. In the Finder, select the iPod in the sidebar and open General: \u{201C}Automatically sync when this iPod is connected\u{201D} must not be ticked."
+    public static let finderNew = "An iPod that was never set up in the Finder doesn't sync by itself, so that counts as off."
+    static let blank = "It looks freshly erased or restored: the disk is there, but not the iPod's own folders. jacket can make them and an empty music database. It removes nothing. If the Finder offers to restore the iPod, you don't need that."
+
     /// "The next sync adds 60 tracks, 11 of them in place of older copies, removes 12 and updates tags or covers of 12."
     /// The sizes are on the button.
     static func plan(_ p: SyncPlan) -> String {
+        let erased = p.erased.count
         let n = { (x: Int) in x.formatted(.number.locale(locale)) }, replaced = p.additions.filter { if case .add(_, _, _?) = $0.kind { true } else { false } }.count
         var parts: [String] = []
         if !p.additions.isEmpty {
             let old = replaced == 0 ? "" : replaced == p.additions.count ? " in place of \(replaced == 1 ? "an older copy" : "older copies")" : ", \(n(replaced)) of them in place of \(replaced == 1 ? "an older copy" : "older copies"),"
             parts.append("adds \(count(p.additions.count, "track"))" + old)
         }
-        if !p.removals.isEmpty { parts.append("removes " + (parts.isEmpty ? count(p.removals.count, "track") : n(p.removals.count))) }
+        let gone = p.removals.count - erased
+        if gone > 0 { parts.append("removes " + (parts.isEmpty ? count(gone, "track") : n(gone))) }
         if !p.updates.isEmpty { parts.append("updates tags or covers of " + (parts.isEmpty ? count(p.updates.count, "track") : n(p.updates.count))) }
         let list = (parts.count > 1 ? parts.dropLast().joined(separator: ", ") + " and " + parts.last! : parts.first ?? "changes nothing").replacingOccurrences(of: ",,", with: ",")
+        if erased > 0 { return "The next sync deletes the \(count(erased, "song")) that \(erased == 1 ? "is" : "are") on it for good" + (parts.isEmpty ? "." : ", then \(list).") + " After that, \(size(max(0, p.space.freeAfter))) are free." }
         return "The next sync \(list). After that, \(size(max(0, p.space.freeAfter))) are free."
     }
 

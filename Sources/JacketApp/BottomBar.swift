@@ -13,7 +13,7 @@ struct BottomBar: View {
                     TimelineView(.periodic(from: .now, by: 1)) { _ in Text(running.sentence).monospacedDigit().contentTransition(.numericText()) }
                 } trailing: { Text(model.currentTrack?.title ?? "").foregroundStyle(.secondary) }
                 ProgressView(value: running.fraction).progressViewStyle(.linear).frame(height: 16).animation(reduceMotion ? nil : .smooth(duration: 0.5), value: running.fraction).accessibilityLabel("Sync")
-                Text("Stopping is safe: finished tracks stay, and the next sync carries on from here.").foregroundStyle(.secondary).lineLimit(1).frame(height: 16)
+                Text("Keep the lid open and the Mac on power. Stopping is safe: finished tracks stay.").foregroundStyle(.secondary).lineLimit(1).frame(height: 16)
             } else if let c = model.capacity {
                 line { Text(c.trailing).foregroundStyle(c.isOver ? AnyShapeStyle(.red) : AnyShapeStyle(.primary)).fontWeight(c.isOver ? .semibold : .regular).contentTransition(.numericText()) } trailing: { Text(c.leading).foregroundStyle(.secondary) }
                 CapacityBar(model: c, isDimmed: model.connectedPod == nil && !model.isSyncing)

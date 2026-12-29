@@ -8,6 +8,8 @@ import PodSync
 public enum PodProblem: Sendable, Equatable {
     /// No music database, as after a restore. jacket can make one if asked.
     case needsSetup
+    /// The disk is empty: not even the iPod's folders are there, as after erasing. jacket can make them too.
+    case blank
     case unreadable
     /// The gate said no; the text says why.
     case refused(String)
@@ -21,10 +23,10 @@ public struct ConnectedPod: Sendable, Equatable {
     /// Nil if there's no readable database.
     public var state: PodState?
     public var problem: PodProblem?
-    /// Music might sync it by itself at the same time.
-    public var musicMaySync = false
-    public init(id: String, name: String, volume: URL, state: PodState?, problem: PodProblem? = nil, musicMaySync: Bool = false) {
-        self.id = id; self.name = name; self.volume = volume; self.state = state; self.problem = problem; self.musicMaySync = musicMaySync
+    /// A real iPod, which the Finder may be set to sync by itself. jacket can't read that setting.
+    public var finderMaySync = false
+    public init(id: String, name: String, volume: URL, state: PodState?, problem: PodProblem? = nil, finderMaySync: Bool = false) {
+        self.id = id; self.name = name; self.volume = volume; self.state = state; self.problem = problem; self.finderMaySync = finderMaySync
     }
 }
 
@@ -85,22 +87,22 @@ public struct LiveBackend: Backend {
         (try? await Self.blocking { onlyVolume.map { Pod(at: $0).map(Self.look) ?? .none } ?? Self.device(PodMonitor.current()) }) ?? .none
     }
 
-    private static func device(_ connection: PodConnection) -> Device {
+    static func device(_ connection: PodConnection) -> Device {
         switch connection {
         case .none: .none
         case .attachedWithoutDisk: .withoutDisk
-        case .connected(let pod): look(pod)
+        case .connected(let pod), .blank(let pod): look(pod)
         }
     }
 
     /// Reads an iPod and tries the gate. Changes nothing.
     private static func look(_ pod: Pod) -> Device {
-        var out = ConnectedPod(id: pod.id, name: pod.volumeName, volume: pod.layout.volume, state: nil, musicMaySync: pod.usb != nil && !MusicApp.preventsAutomaticSync)
+        var out = ConnectedPod(id: pod.id, name: pod.volumeName, volume: pod.layout.volume, state: nil, finderMaySync: pod.usb != nil)
         if FileManager.default.fileExists(atPath: pod.layout.database.path) {
             out.state = try? PodState(reading: pod)
             out.name = out.state?.name ?? out.name
         }
-        do { _ = try WriteAccess.checking(pod) } catch GateError.noDatabase { out.problem = .needsSetup } catch GateError.unreadableDatabase { out.problem = .unreadable } catch {
+        do { _ = try WriteAccess.checking(pod) } catch GateError.noDatabase { out.problem = pod.isBlank ? .blank : .needsSetup } catch GateError.unreadableDatabase { out.problem = .unreadable } catch {
             out.problem = out.state == nil ? .unreadable : .refused(Wording.gate(error))
         }
         return .pod(out)

@@ -7,7 +7,11 @@ public enum PodConnection: Sendable, Equatable {
     case none
     /// An iPod is on the bus but its disk isn't mounted: disk use is off, or it's still starting.
     case attachedWithoutDisk(USBIdentity)
+    /// The disk of an iPod classic is mounted, but it has no `iPod_Control` folder: freshly restored or erased.
+    case blank(Pod)
     case connected(Pod)
+
+    init(_ pod: Pod) { self = pod.isBlank ? .blank(pod) : .connected(pod) }
 }
 
 /// Watches for iPods. Looks only at USB devices that say they're iPods, so it doesn't touch other volumes.
@@ -15,10 +19,10 @@ public enum PodMonitor {
     /// `extraVolumes` are folders or disk images to treat as iPods when nothing real is attached; for development and tests.
     public static func current(extraVolumes: [URL] = []) -> PodConnection {
         for volume in mountedVolumes() {
-            if let pod = Pod(at: volume) { return .connected(pod) }
+            if let pod = Pod(at: volume) { return PodConnection(pod) }
         }
         if let usb = USBIdentity.attachedIPods().first { return .attachedWithoutDisk(usb) }
-        for volume in extraVolumes { if let pod = Pod(at: volume) { return .connected(pod) } }
+        for volume in extraVolumes { if let pod = Pod(at: volume) { return PodConnection(pod) } }
         return .none
     }
 
