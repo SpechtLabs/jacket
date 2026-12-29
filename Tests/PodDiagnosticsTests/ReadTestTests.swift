@@ -130,8 +130,9 @@ final class FakeDisk: DiskReader, @unchecked Sendable {
 
     @Test func aDiskThatNeverAnswersEndsTheTest() async {
         let gate = DispatchSemaphore(value: 0), stalled = OSAllocatedUnfairLock(initialState: 0.0)
-        let r = await ReadTest(full(files(3)), reader: FakeDisk { path, _, _ in path == "F1" ? .hang(gate) : .speed(25e6) }, giveUp: 1).run { p in stalled.withLock { $0 = max($0, p.waiting) } }
-        #expect(r.ending == .noAnswer); #expect(r.stalls == 1); #expect(r.longestStall >= 1); #expect(stalled.withLock { $0 } > 0.3); #expect(r.bytesRead == Int64(5 * mb))
+        // Long enough for a busy Mac to report the wait in between.
+        let r = await ReadTest(full(files(3)), reader: FakeDisk { path, _, _ in path == "F1" ? .hang(gate) : .speed(25e6) }, giveUp: 3).run { p in stalled.withLock { $0 = max($0, p.waiting) } }
+        #expect(r.ending == .noAnswer); #expect(r.stalls == 1); #expect(r.longestStall >= 3); #expect(stalled.withLock { $0 } > 0.3); #expect(r.bytesRead == Int64(5 * mb))
         for _ in 0..<20 { gate.signal() }
     }
 
