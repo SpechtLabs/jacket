@@ -278,7 +278,7 @@ A `List` with three sections. Rows are albums; opening one shows its tracks.
 │      2 titles corrected in the library.                                             │
 ```
 
-Reasons, complete list: "You ticked it." "You unticked it." "New in the library." "Better copy in the library: MP3 became FLAC." "Smaller edition. Everything on it is on …, which stays." "No longer in the library." "Tags changed in the library." "Cover changed in the library." "Left over from a sync that was cut off."
+Reasons, complete list: "You ticked it." "You unticked it." "New in the library." "Better copy in the library: MP3 became FLAC." "Another copy in the library: Apple Lossless became FLAC. What sounds the same stays on the iPod." "Smaller edition. Everything on it is on …, which stays." "No longer in the library." "Tags changed in the library." "Cover changed in the library." "Left over from a sync that was cut off."
 
 A row has a context menu: "Leave This Out of the Sync" (unticks it, or for a removal, ticks it back), "Show in Selection", "Show in Finder".
 

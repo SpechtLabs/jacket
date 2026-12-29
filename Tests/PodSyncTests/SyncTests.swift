@@ -120,6 +120,54 @@ final class Events: @unchecked Sendable {
         #expect(plan.isEmpty)
     }
 
+    /// The library changes from Apple Lossless to FLAC. Only the album whose audio differs is copied again.
+    @Test func sameAudioInAnotherFormatStays() async throws {
+        let b = try Bench(), files = FileManager.default, album = b.root.appending(path: "Ünits/First (2001)")
+        for n in 1...3 {
+            try files.removeItem(at: album.appending(path: "0\(n) - First \(n).flac"))
+            Synth.alac(Synth.pcm(seconds: 0.2, seed: UInt64(n)), to: album.appending(path: "0\(n) - First \(n).m4a"))
+        }
+        try await b.sync()
+        let before = try b.database
+        func path(_ n: Int, _ db: MusicDatabase) -> String? { db.tracks.first { $0.tags.title == "First \(n)" }?.path }
+        func tags(_ n: Int) -> [(String, String)] { [("TITLE", "First \(n)"), ("ARTIST", "Ünits"), ("ALBUM", "First"), ("ALBUMARTIST", "Ünits"), ("TRACKNUMBER", "\(n)"), ("DATE", "2001"), ("GENRE", "Rock")] }
+        for n in 1...3 {
+            try files.removeItem(at: album.appending(path: "0\(n) - First \(n).m4a"))
+            // The third is as long as before, but one sample near the end differs.
+            var pcm = Synth.pcm(seconds: 0.2, seed: UInt64(n))
+            if n == 3 { pcm[pcm.count - 5] ^= 1 }
+            Synth.flac(pcm, tags: tags(n), to: album.appending(path: "0\(n) - First \(n).flac"))
+        }
+        let plan = SyncPlan(b.selection(try await b.scan()), for: try b.state)
+        #expect(plan.additions.count == 3); #expect(plan.additions.allSatisfy { $0.reason == .betterCopy(from: .appleLossless, to: .flac) })
+
+        let events = Events(), r = try await b.sync(onEvent: events.add)
+        #expect(r.kept == 2); #expect(r.added == 1); #expect(r.converted == 1); #expect(r.failures.isEmpty); #expect(r.remaining == 0)
+        #expect(events.all.count { if case .finished = $0 { true } else { false } } == 3)
+        try b.check()
+        let after = try b.database
+        #expect(path(1, after) == path(1, before)); #expect(path(2, after) == path(2, before)); #expect(path(3, after) != path(3, before))
+        #expect(after.tracks.first { $0.tags.title == "First 1" }?.tags.genre == "Rock"); #expect(after.tracks.first { $0.tags.title == "First 1" }?.hasArtwork == true)
+        #expect(SyncPlan(b.selection(try await b.scan()), for: try b.state).isEmpty)
+    }
+
+    /// A damaged copy on the iPod is never kept.
+    @Test func damagedCopyIsReplaced() async throws {
+        let b = try Bench(), album = b.root.appending(path: "Ünits/First (2001)"), flac = album.appending(path: "01 - First 1.flac")
+        try await b.sync()
+        let old = try #require(try b.database.tracks.first { $0.tags.title == "First 1" }), file = b.pod.layout.file(old.path)!
+        var bytes = try Data(contentsOf: file)
+        for i in bytes.count * 3 / 4..<bytes.count * 3 / 4 + 64 { bytes[i] ^= 0x5A }
+        try bytes.write(to: file)
+        try FileManager.default.removeItem(at: flac)
+        Synth.alac(Synth.pcm(seconds: 0.2, seed: 1), to: album.appending(path: "01 - First 1.m4a"))
+        let r = try await b.sync()
+        #expect(r.kept == nil); #expect(r.added == 1)
+        try b.check()
+        let now = try #require(try b.database.tracks.first { $0.persistentID == old.persistentID })
+        #expect((Synth.decode(b.pod.layout.file(now.path)!).samples == Synth.pcm(seconds: 0.2, seed: 1).map { $0 << 16 }) as Bool)
+    }
+
     @Test func startingFresh() async throws {
         let b = try Bench(), l = try await b.scan()
         let plan = SyncPlan(b.selection(l), for: try b.state, startFresh: true)

@@ -722,7 +722,7 @@ public enum LibraryState: Sendable, Equatable {
     private var dismissed: Set<String> = []
 
     static func notes(after past: PastSync, changesLeft: Int) -> [Note] {
-        let r = past.report, done = r.added + r.removed + r.updated
+        let r = past.report, done = r.added + (r.kept ?? 0) + r.removed + r.updated
         var out: [Note] = []
         let made = "\(done) of \(Wording.count(r.total, "track"))"
         switch r.ending {

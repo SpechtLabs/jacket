@@ -148,7 +148,7 @@ public struct PastSync: Sendable, Codable, Identifiable, Hashable {
     /// "160 tracks = 147 added + 12 removed + 1 failed". Always adds up.
     public var sum: String {
         let r = report, n = { (x: Int) in x.formatted(.number.locale(Wording.locale)) }
-        let parts = [(r.added, "added"), (r.removed, "removed"), (r.updated, "updated"), (r.failures.count, "failed"), (r.remaining, "not reached")].filter { $0.0 > 0 }.map { "\(n($0.0)) \($0.1)" }
+        let parts = [(r.added, "added"), (r.kept ?? 0, "kept"), (r.removed, "removed"), (r.updated, "updated"), (r.failures.count, "failed"), (r.remaining, "not reached")].filter { $0.0 > 0 }.map { "\(n($0.0)) \($0.1)" }
         return Wording.count(r.total, "track") + (parts.isEmpty ? "" : " = " + parts.joined(separator: " + "))
     }
 
@@ -160,8 +160,8 @@ public struct PastSync: Sendable, Codable, Identifiable, Hashable {
             let what = done.count == 1 ? done[0].title : Wording.count(done.count, "album")
             switch s {
             case .add:
-                let how = [(report.converted, "converted"), (report.copied, "copied as they are")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
-                return (s, "Added \(what)", how, Wording.size(report.bytesAdded))
+                let how = [(report.converted, "converted"), (report.copied, "copied as they are"), (report.kept ?? 0, "kept, same audio")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+                return (s, "\(report.added == 0 && report.kept != nil ? "Checked" : "Added") \(what)", how, Wording.size(report.bytesAdded))
             case .remove: return (s, "Removed \(what)", "", Wording.size(report.bytesRemoved))
             case .update: return (s, "Updated tags and covers on \(what)", "", "")
             }
@@ -170,7 +170,7 @@ public struct PastSync: Sendable, Codable, Identifiable, Hashable {
 
     /// "Added 59 tracks, removed 12, updated 12."
     var short: String {
-        let r = report, parts = [(r.added, "added"), (r.removed, "removed"), (r.updated, "updated")].filter { $0.0 > 0 }
+        let r = report, parts = [(r.added, "added"), (r.kept ?? 0, "kept"), (r.removed, "removed"), (r.updated, "updated")].filter { $0.0 > 0 }
         guard let first = parts.first else { return "Nothing had to change." }
         let text = ["\(first.1.capitalized) \(Wording.count(first.0, "track"))"] + parts.dropFirst().map { "\($0.1) \($0.0.formatted(.number.locale(Wording.locale)))" }
         return text.joined(separator: ", ") + "." + (r.failures.isEmpty ? "" : " \(Wording.count(r.failures.count, "track")) didn't make it.")
@@ -178,7 +178,7 @@ public struct PastSync: Sendable, Codable, Identifiable, Hashable {
 
     public var notification: String {
         let r = report
-        let parts = [r.added > 0 ? "\(Wording.count(r.added, "track")) added" : nil, r.removed > 0 ? "\(r.removed) removed" : nil, r.updated > 0 ? "\(r.updated) updated" : nil, r.failures.isEmpty ? nil : "\(r.failures.count) failed"].compactMap { $0 }
+        let parts = [r.added > 0 ? "\(Wording.count(r.added, "track")) added" : nil, (r.kept ?? 0) > 0 ? "\(r.kept!) kept" : nil, r.removed > 0 ? "\(r.removed) removed" : nil, r.updated > 0 ? "\(r.updated) updated" : nil, r.failures.isEmpty ? nil : "\(r.failures.count) failed"].compactMap { $0 }
         return "\(podName) \(r.ending == .complete ? "is synced" : "is partly synced"). " + (parts.isEmpty ? "Nothing changed." : parts.joined(separator: ", ") + ".")
     }
 }

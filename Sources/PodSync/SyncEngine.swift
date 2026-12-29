@@ -59,6 +59,8 @@ public struct SyncReport: Sendable, Codable, Hashable {
     public var bytesAdded: Int64 = 0, bytesRemoved: Int64 = 0
     /// Of the added tracks: how many were converted, and how many copied as they are.
     public var converted = 0, copied = 0
+    /// Tracks whose copy on the iPod stayed, because the new one would have sounded exactly the same. Nil in reports from before jacket 0.1.1.
+    public var kept: Int?
     /// Covers that couldn't be read; their tracks are on the iPod without one.
     public var coversMissing: [String] = []
     public var playCounts = PlayCountSummary()
@@ -71,7 +73,7 @@ public struct SyncReport: Sendable, Codable, Hashable {
     public init(started: Date, ended: Date, ending: Ending, backupID: String) { self.started = started; self.ended = ended; self.ending = ending; self.backupID = backupID }
 
     /// Changes that weren't reached.
-    public var remaining: Int { total - added - removed - updated - failures.count }
+    public var remaining: Int { total - added - (kept ?? 0) - removed - updated - failures.count }
 }
 
 public enum SyncError: Error, Equatable, Sendable {
