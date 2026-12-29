@@ -100,6 +100,19 @@ import TestSupport
         #expect(store.list(for: Sample.guid).count == 2)
     }
 
+    @Test func aBackupWaitsForASync() throws {
+        let s = Scratch(), pod = try FakePod.make(at: s.folder("ipod")), home = s.url.appending(path: "home"), store = BackupStore(folder: home.appending(path: "Backups"))
+        let lock = try PodLock(Sample.guid, folder: home.appending(path: "Work"))
+        for more in [[], ["--everything"]] {
+            let r = try run(InterruptionTests.cli.path, ["backup", pod.layout.volume.path, "--home", home.path] + more, allowFailure: true)
+            #expect(r.status == 1); #expect(r.output.contains("A sync with this iPod is running"), "\(r.output)")
+        }
+        #expect(store.list(for: Sample.guid).isEmpty)
+        lock.release()
+        let r = try run(InterruptionTests.cli.path, ["backup", pod.layout.volume.path, "--home", home.path], allowFailure: true)
+        #expect(r.status == 0, "\(r.output)"); #expect(store.list(for: Sample.guid).count == 1)
+    }
+
     @Test func ejectingWaitsForASync() throws {
         let s = Scratch(), image = try DiskImage(.hfsPlusJournaled), home = s.url.appending(path: "home"), eject = ["eject", image.volume.path, "--home", home.path]
         try FakePod.make(at: image.volume)

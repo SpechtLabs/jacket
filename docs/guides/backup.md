@@ -36,3 +36,5 @@ jacket-cli backup /Volumes/IPOD --everything
 ```
 
 That needs as much room on the Mac as there's music on the iPod, and an hour or more. Files and folders that can't be opened are left out, and jacket lists them. A read error in the middle of a file ends the copy.
+
+A backup, a restore and a sync can't run at the same time on one iPod.

@@ -276,6 +276,10 @@ func main() async throws {
 
     case "backup":
         let pod = try args.pod(), store = args.backups
+        guard let guid = pod.guid else { throw GateError.noGUID }
+        // Copied during a sync, the databases might not belong together.
+        let lock = try PodLock(guid, folder: args.work)
+        defer { lock.release() }
         let b = try store.create(of: pod, scope: args.flags.contains("--everything") ? .everything : .databases)
         print("\(b.id): \(b.files.count) files, \(size(b.totalSize)), checked\n\(store.location(of: b).path)")
         if !b.skipped.isEmpty { print("not readable, left out: \(b.skipped.joined(separator: ", "))") }
