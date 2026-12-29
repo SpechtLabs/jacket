@@ -23,3 +23,7 @@ It's written in C, depends on GLib, and nobody has maintained it for years. jack
 The database holds more than jacket needs: play counts, ratings, playlists, smart playlists. Whatever jacket doesn't change is written back as it was. While the iPod was away from the Mac it collected plays, skips, ratings and On-The-Go playlists in separate files. jacket merges them into the database, since they'd be lost otherwise.
 
 Those numbers stay on the iPod. jacket doesn't write them into your library, because it never writes there.
+
+## A known gap
+
+Databases that iTunes wrote around 2007 and 2008 have shorter song records, without room for album numbers. On the experimental models jacket lengthens those records before it changes anything. On the classic it doesn't yet, so songs that were already there could stand in the wrong order under Albums after a sync. This comes from reading the code; nobody has seen it on an iPod. A sync by a newer iTunes or the Finder writes longer records.
