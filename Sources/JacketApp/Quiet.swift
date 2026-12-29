@@ -87,6 +87,25 @@ import SwiftUI
                 window.showsInspector = false
             }
         }
+        // Every page can be reached from the sidebar and is marked there.
+        if model.library != nil {
+            func sidebar(in view: NSView) -> NSTableView? { (view as? NSTableView).flatMap { $0.style == .sourceList || $0.effectiveStyle == .sourceList ? $0 : nil } ?? view.subviews.lazy.compactMap(sidebar).first }
+            guard let list = sidebar(in: view) else { fail("there's no sidebar") }
+            func until(_ done: () -> Bool) async { for _ in 0..<30 where !done() { try? await Task.sleep(for: .milliseconds(100)) } }
+            var rows: [Int: Screen] = [:]
+            for screen in Screen.allCases {
+                let before = list.selectedRow, isThere = model.screen == screen
+                model.show(screen)
+                await until { isThere || list.selectedRow != before }
+                try? await Task.sleep(for: .milliseconds(100))
+                guard list.selectedRow >= 0, rows.updateValue(screen, forKey: list.selectedRow) == nil else { fail("the sidebar doesn't mark \(screen)") }
+            }
+            for (row, screen) in rows.sorted(by: { $0.key < $1.key }) {
+                list.selectRowIndexes([row], byExtendingSelection: false)
+                await until { model.screen == screen }
+                guard model.screen == screen else { fail("the sidebar doesn't lead to \(screen)") }
+            }
+        }
         // Opening the inspector makes a new table with fewer columns. The keyboard has to stay with it.
         if model.library != nil {
             model.show(.artists); await pause(); await pause()
