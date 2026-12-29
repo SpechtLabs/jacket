@@ -2,7 +2,7 @@
 # Opens every scene of the demo, every page and the settings window, and the page of every kind of iPod, and fails if the app doesn't live through it.
 # Windows stay outside the screen, the focus stays where it is, and a crash shows no dialog.
 # Usage: scripts/launch-check.sh [--quick] [jacket.app | program]   (default: builds the release version)
-#   --quick   each scene once, light and dark in turn, and only a few iPods, for GitHub's slow Macs
+#   --quick   each scene once, light and dark in turn, for GitHub's slow Macs. Every iPod is opened once either way
 #   JOBS=4    how many run side by side
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -34,7 +34,6 @@ fi
 
 scenes=$("$target" --scenes)
 ipods=$("$target" --ipods)
-[ -n "$quick" ] && ipods="third nano4 nano7 shuffle4"
 next=light
 {
     for scene in $scenes; do
