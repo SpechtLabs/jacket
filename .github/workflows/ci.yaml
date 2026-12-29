@@ -96,6 +96,9 @@ jobs:
       - name: Open every screen of the app
         run: JOBS=3 scripts/launch-check.sh --quick dist/stage/jacket.app
 
+      - name: Install and remove it with Homebrew
+        run: scripts/cask-check.sh 0.0.0 dist/jacket-0.0.0.dmg
+
       - name: Keep it for a week, to try a pull request
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

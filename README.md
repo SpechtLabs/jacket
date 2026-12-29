@@ -58,9 +58,13 @@ Every name, album and cover in these pictures is made up.
 
 ## Get it
 
-Download **jacket.dmg** from the [releases](https://github.com/SpechtLabs/jacket/releases), open it and drag jacket to Applications. You need macOS 26 and an iPod, best a classic. [Which iPods](docs/reference/ipods.md) lists the others. [Install jacket](docs/guides/install.md) has the details, including what to do if macOS asks whether you trust the app.
+```bash
+brew install --cask spechtlabs/tap/jacket
+```
 
-Or build it yourself with Xcode 27:
+Or download **jacket.dmg** from the [releases](https://github.com/SpechtLabs/jacket/releases), open it and drag jacket to Applications. You need macOS 26 and an iPod, best a classic. [Which iPods](docs/reference/ipods.md) lists the others. [Install jacket](docs/guides/install.md) has the details, including what to do if macOS asks whether you trust the app.
+
+To build it yourself, you need Xcode 27:
 
 ```bash
 git clone https://github.com/SpechtLabs/jacket.git && cd jacket
