@@ -29,9 +29,16 @@ public struct PodModel: Sendable, Hashable, Codable {
     }
 
     /// A case colour as it was sold. Some generations got a new range under the same names, so the year can matter.
-    public struct Finish: Sendable, Hashable, Codable {
+    public struct Finish: Sendable, Hashable, Codable, CustomStringConvertible {
         public var colour: Colour, year: Int?
         public init(_ colour: Colour, year: Int? = nil) { self.colour = colour; self.year = year }
+        /// From a ``description``, "blue" or "blue 2015".
+        public init?(description: String) {
+            let words = description.split(separator: " ")
+            guard (1...2).contains(words.count), let colour = Colour(rawValue: String(words[0])) else { return nil }
+            self.init(colour, year: words.count == 2 ? Int(words[1]) : nil)
+        }
+        public var description: String { colour.rawValue + (year.map { " \($0)" } ?? "") }
     }
 
     /// Where the answer came from, best first.
@@ -59,6 +66,15 @@ public struct PodModel: Sendable, Hashable, Codable {
     public static let unknown = PodModel(.unknown)
     public var family: Family { generation.family }
     public var colour: Colour? { finish?.colour }
+
+    /// "nano4", "nano4 blue" or "nano7 blue 2015": a generation and a colour, for the demo. The colour must have been sold.
+    public init?(description: String) {
+        let words = description.split(separator: " ", maxSplits: 1).map(String.init)
+        guard let generation = words.first.flatMap(Generation.init) else { return nil }
+        let finish = words.count > 1 ? Finish(description: words[1]) : nil
+        guard words.count == 1 || finish.map(generation.finishes.contains) == true else { return nil }
+        self.init(generation, finish, source: finish == nil ? .usb : .orderNumber)
+    }
 
     // MARK: Telling them apart
 

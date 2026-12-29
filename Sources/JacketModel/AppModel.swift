@@ -2,6 +2,7 @@ import Convert
 import Foundation
 import Library
 import Observation
+import PodDevice
 import PodSync
 
 public enum Screen: Sendable, Hashable, CaseIterable { case pod, selection, changes, pastSyncs, artists, albums, singles }
@@ -370,6 +371,37 @@ public enum LibraryState: Sendable, Equatable {
         show(.pod)
     }
     public func askToErase() { if let p = connectedPod { alert = .erase(name: p.name, songs: p.state?.otherTracks.count ?? 0) } }
+
+    // MARK: Which iPod it is
+
+    /// The iPod that's connected, or the last known one.
+    public var podModel: PodModel { connectedPod?.model ?? podState?.model ?? .unknown }
+
+    /// The case colour to draw. Nil if it isn't known; then the plain one is drawn.
+    public var podFinish: PodModel.Finish? {
+        _ = answers
+        let model = podModel
+        if let chosen = chosenFinish, finishChoices.contains(chosen) { return chosen }
+        return model.finish
+    }
+    private var chosenFinish: PodModel.Finish? { podID.flatMap { preferences.podFinishes[$0] }.flatMap(PodModel.Finish.init(description:)) }
+
+    /// The colours to choose from. Empty if there's nothing to choose: the order number on file is certain.
+    public var finishChoices: [PodModel.Finish] {
+        let model = podModel
+        guard podID != nil, model.finish == nil || model.source != .orderNumber else { return [] }
+        let all = model.generation.finishes
+        return all.count > 1 ? all : []
+    }
+    /// Remembers the colour for this iPod. Nil goes back to what jacket found out by itself.
+    public func choose(finish: PodModel.Finish?) {
+        guard let id = podID else { return }
+        preferences.podFinishes[id] = finish?.description
+        answers += 1
+    }
+
+    /// "iPod classic 160 GB (late 2009), black"
+    public var podDescription: String { Wording.model(podModel, podFinish) }
 
     // MARK: Sync
 
