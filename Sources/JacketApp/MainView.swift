@@ -1,4 +1,5 @@
 import JacketModel
+import PodDevice
 import SwiftUI
 
 struct MainView: View {
@@ -15,10 +16,19 @@ struct MainView: View {
     }
 
     @ViewBuilder private var content: some View {
+        // An iPod can be looked at without a library. One place for both, or going to Diagnostics would make a new sidebar, and
+        // the keyboard would be gone.
+        if hasLibrary || model.screen == .diagnostics { MainSplit() } else { libraryPanel }
+    }
+
+    private var hasLibrary: Bool { switch model.libraryState { case .ready, .unreachable: true; default: false } }
+
+    @ViewBuilder private var libraryPanel: some View {
         switch model.libraryState {
         case .unset:
             Panel(symbol: "music.note.house", title: "Where does your music live?", text: "Pick the folder that holds your artists, often Music on your NAS. jacket only reads it and never changes a file there.", footnote: "You can change this later in Settings.") {
                 Button("Choose Library Folder\u{2026}") { window.isChoosingLibrary = true }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+                if model.connectedPod != nil { Button("Check the iPod First") { model.show(.diagnostics) }.help("Shows how the connected iPod is doing. Changes nothing on it.") }
             }
         case .scanning(let done, let total):
             Panel(symbol: "magnifyingglass", title: "Reading your library", text: "Tags only. Nothing is copied or changed.") {
@@ -31,7 +41,7 @@ struct MainView: View {
             Panel(symbol: "music.note.slash", title: "No music found in that folder", text: "Pick the folder that contains the artist folders.") {
                 Button("Choose Another Folder\u{2026}") { window.isChoosingLibrary = true }.buttonStyle(.borderedProminent).controlSize(.large)
             }
-        case .ready, .unreachable: MainSplit()
+        case .ready, .unreachable: EmptyView()
         }
     }
 }
@@ -102,6 +112,7 @@ private struct MainSplit: View {
         case .albums: if model.showsAlbumsAsGrid { AlbumGrid() } else { SelectionView() }
         case .changes: ChangesView()
         case .pastSyncs: PastSyncsView()
+        case .diagnostics: DiagnosticsView()
         default: SelectionView()
         }
     }
@@ -148,20 +159,26 @@ private struct MainSplit: View {
 }
 
 private struct Sidebar: View {
+    private static func symbol(_ generation: PodModel.Generation) -> String {
+        switch generation { case .shuffle1: "ipod.shuffle.gen1"; case .shuffle2: "ipod.shuffle.gen2"; case .shuffle3: "ipod.shuffle.gen3"; case .shuffle4: "ipod.shuffle.gen4"; default: "ipod" }
+    }
     @Environment(AppModel.self) private var model
     var body: some View {
+        // Each tag comes last: behind a badge the list doesn't find it, and the row can't be clicked.
         List(selection: Binding(get: { model.screen as Screen? }, set: { if let s = $0 { model.show(s) } })) {
             Section {
-                Label(model.podName, systemImage: "ipod").tag(Screen.pod)
+                Label(model.podName, systemImage: Self.symbol(model.podModel.generation)).tag(Screen.pod)
                 Label("Selection", systemImage: "checklist").tag(Screen.selection)
-                Label("Changes", systemImage: "plusminus").tag(Screen.changes).badge(model.changeCount > 0 ? Text(model.changeCount, format: .number.locale(Wording.locale)).foregroundStyle(Color.jacketAccent).bold() : nil)
+                Label("Changes", systemImage: "plusminus").badge(model.changeCount > 0 ? Text(model.changeCount, format: .number.locale(Wording.locale)).foregroundStyle(Color.jacketAccent).bold() : nil)
                     .accessibilityLabel(model.changeCount > 0 ? "Changes, \(model.changeCount) waiting" : "Changes")
+                    .tag(Screen.changes)
                 Label("Past Syncs", systemImage: "clock.arrow.circlepath").tag(Screen.pastSyncs)
+                Label("Diagnostics", systemImage: "stethoscope").tag(Screen.diagnostics)
             }
             Section("Library") {
-                Label("Artists", systemImage: "music.microphone").tag(Screen.artists).badge(model.catalog.artists.count)
-                Label("Albums", systemImage: "square.stack").tag(Screen.albums).badge(model.catalog.albums.count)
-                Label("Singles", systemImage: "music.note").tag(Screen.singles).badge(model.catalog.singles.count)
+                Label("Artists", systemImage: "music.microphone").badge(model.catalog.artists.count).tag(Screen.artists)
+                Label("Albums", systemImage: "square.stack").badge(model.catalog.albums.count).tag(Screen.albums)
+                Label("Singles", systemImage: "music.note").badge(model.catalog.singles.count).tag(Screen.singles)
             }
         }
         .listStyle(.sidebar)

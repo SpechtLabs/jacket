@@ -30,7 +30,7 @@ import SwiftUI
             write(2, text.utf8Start, text.utf8CodeUnitCount)
             _exit(3)
         }
-        alarm(CommandLine.arguments.contains("--stress") ? 100 : 90)
+        alarm(CommandLine.arguments.contains("--stress") ? 170 : 90)
         NSApp.setActivationPolicy(.accessory)
         watcher = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: nil) { note in
             nonisolated(unsafe) let object = note.object
@@ -64,10 +64,19 @@ import SwiftUI
         try? await Task.sleep(for: .seconds(1))
         guard let main = mainWindow else { fail("no window") }
         guard let view = main.contentView, view.frame.width >= 860, view.frame.height >= 520 else { fail("the window is empty or too small") }
+        // With another iPod only the pages that show it matter; the others are the same as without.
+        if a.contains("--ipod") {
+            for _ in 0..<rounds { for screen in [Screen.changes, .diagnostics, .pod] { model.show(screen); await pause() } }
+            print("ok")
+            exit(0)
+        }
         for _ in 0..<rounds {
             for screen in Screen.allCases {
                 model.show(screen)
                 await pause()
+                if screen == .diagnostics, model.diagnostics.report != nil {
+                    for sheet in ["smart", "voltage", "runTime"] { window.openSheet = sheet; await pause(); window.openSheet = nil; await pause() }
+                }
                 guard model.isLibraryScreen, let row = model.rows.first else { continue }
                 model.selectedRows = [row.children.first?.id ?? row.id]
                 window.showsInspector = true
@@ -78,25 +87,47 @@ import SwiftUI
                 window.showsInspector = false
             }
         }
+        // Every page can be reached from the sidebar and is marked there.
+        if model.library != nil {
+            func sidebar(in view: NSView) -> NSTableView? { (view as? NSTableView).flatMap { $0.style == .sourceList || $0.effectiveStyle == .sourceList ? $0 : nil } ?? view.subviews.lazy.compactMap(sidebar).first }
+            guard let list = sidebar(in: view) else { fail("there's no sidebar") }
+            func until(_ done: () -> Bool) async { for _ in 0..<30 where !done() { try? await Task.sleep(for: .milliseconds(100)) } }
+            var rows: [Int: Screen] = [:]
+            for screen in Screen.allCases {
+                let before = list.selectedRow, isThere = model.screen == screen
+                model.show(screen)
+                await until { isThere || list.selectedRow != before }
+                try? await Task.sleep(for: .milliseconds(100))
+                guard list.selectedRow >= 0, rows.updateValue(screen, forKey: list.selectedRow) == nil else { fail("the sidebar doesn't mark \(screen)") }
+            }
+            for (row, screen) in rows.sorted(by: { $0.key < $1.key }) {
+                list.selectRowIndexes([row], byExtendingSelection: false)
+                await until { model.screen == screen }
+                guard model.screen == screen else { fail("the sidebar doesn't lead to \(screen)") }
+            }
+        }
         // Opening the inspector makes a new table with fewer columns. The keyboard has to stay with it.
         if model.library != nil {
             model.show(.artists); await pause(); await pause()
             func table(in view: NSView) -> NSOutlineView? { view as? NSOutlineView ?? view.subviews.lazy.compactMap(table).first }
-            // The inspector may still be closing, which makes a new table as well.
-            var settled = table(in: view), quiet = 0
-            while quiet < 10 {
-                try? await Task.sleep(for: .milliseconds(100))
-                let now = table(in: view)
-                quiet = now === settled ? quiet + 1 : 0
-                settled = now
-            }
-            if let first = settled, let row = model.rows.first {
-                main.makeFirstResponder(first); try? await Task.sleep(for: .milliseconds(500))
-                let before = main.firstResponder === first, columns = first.numberOfColumns
-                model.selectedRows = [row.children.first?.id ?? row.id]; window.showsInspector = true
-                for _ in 0..<50 where table(in: view) === first || main.firstResponder !== table(in: view) { try? await Task.sleep(for: .milliseconds(100)) }
-                guard let now = table(in: view), main.firstResponder === now else { fail("the song table lost the keyboard when the inspector opened (had it: \(before), new table: \(table(in: view) !== first), has it now: \(main.firstResponder.map { "\(type(of: $0))" } ?? "nobody"))") }
-                guard first !== now || now.numberOfColumns == columns else { fail("the song table changed its columns in place") }
+            for _ in 0..<rounds {
+                // The inspector may still be closing, which makes a new table as well.
+                var settled = table(in: view), quiet = 0
+                while quiet < 10 {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    let now = table(in: view)
+                    quiet = now === settled ? quiet + 1 : 0
+                    settled = now
+                }
+                if let first = settled, let row = model.rows.first {
+                    main.makeFirstResponder(first); try? await Task.sleep(for: .milliseconds(500))
+                    let before = main.firstResponder === first, columns = first.numberOfColumns
+                    model.selectedRows = [row.children.first?.id ?? row.id]; window.showsInspector = true
+                    for _ in 0..<50 where table(in: view) === first || main.firstResponder !== table(in: view) { try? await Task.sleep(for: .milliseconds(100)) }
+                    guard let now = table(in: view), main.firstResponder === now else { fail("the song table lost the keyboard when the inspector opened (had it: \(before), new table: \(table(in: view) !== first), has it now: \(main.firstResponder.map { "\(type(of: $0))" } ?? "nobody"))") }
+                    guard first !== now || now.numberOfColumns == columns else { fail("the song table changed its columns in place") }
+                }
+                window.showsInspector = false
             }
         }
         guard openSettings() else { fail("no settings in the menu") }

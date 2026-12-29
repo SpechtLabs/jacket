@@ -8,7 +8,7 @@ config:
       name: jacket
       text: Your library, on your iPod
       tagline: >-
-        A Mac app that puts FLAC, Opus, MP3 and AAC on an iPod classic.
+        A Mac app that puts FLAC, Opus, MP3 and AAC on an iPod.
         It converts what the iPod can't play and leaves your library alone.
       image: /images/jacket.svg
       actions:

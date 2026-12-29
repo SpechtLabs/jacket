@@ -4,7 +4,7 @@
 
 # jacket
 
-**Your own music library, on an iPod classic.**
+**Your own music library, on your iPod.**
 
 A Mac app that converts, copies and syncs, without Finder or Music.
 
@@ -22,7 +22,7 @@ The iPod classic still sounds good, holds 160 GB and never asks for a subscripti
 jacket is one app for all of it. Point it at your music folder, tick what you want to take along, and press Sync.
 
 > [!WARNING]
-> jacket is new. Its database code has been checked against libgpod and interrupted at every step, but only on disk images, never on a real iPod. Try it with an iPod whose music you also have somewhere else.
+> jacket is new. Its database code has been checked against libgpod and interrupted at every step, but only on disk images, never on a real iPod. It was built for the iPod classic; support for older iPods and the nano is experimental. Try it with an iPod whose music you also have somewhere else.
 
 ## What you can rely on
 
@@ -35,6 +35,8 @@ jacket is one app for all of it. Point it at your music folder, tick what you wa
 **Your library is read-only.** jacket changes no tag, writes no file and makes no second copy on the Mac. Converted songs exist on the iPod only.
 
 **It refuses when it isn't sure.** Before the first change, jacket has to reproduce the iPod's own database, byte for byte. If it can't, it doesn't write.
+
+**It shows how the iPod is doing.** [Diagnostics](docs/guides/diagnose.md) reads the disk, the connection and the firmware of a second-hand iPod, finds songs the disk can't read, and changes nothing.
 
 ## What it looks like
 
@@ -56,7 +58,7 @@ Every name, album and cover in these pictures is made up.
 
 ## Get it
 
-Download **jacket.dmg** from the [releases](https://github.com/SpechtLabs/jacket/releases), open it and drag jacket to Applications. You need macOS 26 and an [iPod classic](docs/reference/ipods.md) from 2007 or later. [Install jacket](docs/guides/install.md) has the details, including what to do if macOS asks whether you trust the app.
+Download **jacket.dmg** from the [releases](https://github.com/SpechtLabs/jacket/releases), open it and drag jacket to Applications. You need macOS 26 and an iPod, best a classic. [Which iPods](docs/reference/ipods.md) lists the others. [Install jacket](docs/guides/install.md) has the details, including what to do if macOS asks whether you trust the app.
 
 Or build it yourself with Xcode 27:
 
@@ -70,7 +72,7 @@ scripts/package.sh && open dist/jacket-0.0.0.dmg
 | | |
 | --- | --- |
 | **Learn** | [Your first sync](docs/getting-started/first-sync.md) |
-| **Do** | [Choose music](docs/guides/choose-music.md) · [Use an iPod with music on it](docs/guides/ipod-with-music.md) · [Back up and restore](docs/guides/backup.md) · [Use the command line](docs/guides/command-line.md) · [Troubleshooting](docs/guides/troubleshooting.md) |
+| **Do** | [Choose music](docs/guides/choose-music.md) · [Use an iPod with music on it](docs/guides/ipod-with-music.md) · [Back up and restore](docs/guides/backup.md) · [Use the command line](docs/guides/command-line.md) · [Check an iPod's health](docs/guides/diagnose.md) · [Troubleshooting](docs/guides/troubleshooting.md) |
 | **Look up** | [Formats](docs/reference/formats.md) · [Which iPods](docs/reference/ipods.md) · [Commands](docs/reference/commands.md) · [Files](docs/reference/files.md) |
 | **Understand** | [What a sync does](docs/understanding/sync.md) · [The iPod's database](docs/understanding/database.md) · [Decisions](docs/understanding/decisions.md) · [What leaves your Mac](docs/understanding/privacy.md) |
 

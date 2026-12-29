@@ -3,18 +3,20 @@ import Foundation
 import Library
 import PodDB
 import PodDevice
+import PodDiagnostics
 import PodSync
 
 let help = """
-jacket-cli: puts a music library on an iPod classic
+jacket-cli: puts a music library on an iPod
 
   jacket-cli ipods                       iPods connected to this Mac
   jacket-cli inspect <volume>            what's on an iPod, without changing anything
   jacket-cli verify <volume>             may jacket write to it? are all files there? changes nothing
+  jacket-cli diagnose <volume>           how the iPod is doing: disk, connection, firmware, music data; changes nothing
   jacket-cli backup <volume>             copies the databases to the Mac (--everything: the whole disk)
   jacket-cli backups <volume>            lists the backups of an iPod
   jacket-cli restore <volume> <backup>   puts the databases of a backup back
-  jacket-cli initialize <volume> <name>  sets up an iPod without any music
+  jacket-cli initialize <volume> <name>  sets up an iPod classic without any music
   jacket-cli plan <volume> <library>     shows what a sync would do
   jacket-cli sync <volume> <library>     does it
   jacket-cli eject <volume>
@@ -27,6 +29,10 @@ tracks jacket put there earlier and that aren't selected are removed. Music from
   --start-fresh          also remove music that jacket didn't put there
   --no-artwork           leave out covers
   --no-read-back         don't read copied files back from the iPod
+  --experimental         sync although jacket was never tried on this model; only needed the first time
+  --read-test <kind>     with diagnose: also reads songs from the disk; quick (about a minute) or full (everything, hours)
+  --json                 with diagnose: prints the report as JSON
+  --anonymous            with diagnose: leaves out the serial number, the GUID and the volume's name
   --home <folder>        where backups, work files and the library cache go
 """
 
@@ -48,11 +54,11 @@ struct Arguments {
             let a = list[i]
             i += 1
             switch a {
-            case "--only", "--home", "--aac":
+            case "--only", "--home", "--aac", "--read-test":
                 guard i < list.endIndex else { throw fail("\(a) needs a value") }
                 if a == "--only" { only.append(list[i]) } else { options[a] = list[i] }
                 i += 1
-            case "--everything", "--start-fresh", "--no-artwork", "--no-read-back": flags.insert(a)
+            case "--everything", "--start-fresh", "--no-artwork", "--no-read-back", "--experimental", "--json", "--anonymous": flags.insert(a)
             default:
                 guard !a.hasPrefix("-") else { throw fail("unknown option \(a)") }
                 values.append(a)
@@ -61,6 +67,7 @@ struct Arguments {
     }
     func value(_ i: Int, _ name: String) throws -> String { guard i < values.count else { throw fail("\(name) is missing") }; return values[i] }
     var home: URL { options["--home"].map { URL(filePath: $0, directoryHint: .isDirectory) } ?? URL.applicationSupportDirectory.appending(path: "jacket", directoryHint: .isDirectory) }
+    var work: URL { home.appending(path: "Work", directoryHint: .isDirectory) }
     var backups: BackupStore { BackupStore(folder: home.appending(path: "Backups", directoryHint: .isDirectory)) }
     func pod() throws -> Pod {
         let path = try value(0, "the volume")
@@ -89,16 +96,20 @@ func describe(_ e: any Error) -> String {
     switch e {
     case let e as Failure: e.text
     case GateError.noGUID: "The iPod's FireWire GUID can't be found, so its database can't be signed."
-    case GateError.unsupportedModel: "Only the iPod classic is supported."
+    case GateError.unsupportedModel: "jacket can't tell which iPod this is, so it won't write to it."
+    case GateError.unsupportedGeneration(let g): g.refusal
+    case GateError.needsFinderSetup: "This iPod has no music database, and jacket can't make the first one on this model yet. Its songs may still be there. Restoring it in the Finder would erase them, so copy what you need first."
+    case SyncError.needsConsent: "jacket was never tried on a real iPod of this model. It was only checked on disk images. The databases are backed up before a sync, the songs aren't. To try it, add --experimental."
     case GateError.readOnlyVolume: "The iPod is mounted read-only. It may be formatted for a system this Mac can't write to, or its file system may be damaged."
     case GateError.noDatabase: "There's no music database. If the iPod is empty, set it up with: jacket-cli initialize"
+    case GateError.unfinishedReplacement: "A save was cut off right before its end. The new database is complete. The next sync puts it in place, as long as nothing else is using the iPod."
     case GateError.unreadableDatabase(let why): "The music database can't be read, so jacket won't touch it. (\(why))"
     case GateError.unsupportedSignature(let n): "The database uses signature scheme \(n), which belongs to other models."
     case GateError.signatureMismatch: "The database's signature doesn't match this iPod's GUID. jacket won't write to it."
     case GateError.notReproducible(let at): "The database holds something jacket would change by accident (byte \(at)). jacket won't write to it."
     case GateError.notEmpty: "There's music on this iPod already."
     case GateError.changedSinceCheck, SyncError.planOutdated: "The iPod changed since it was checked. Try again."
-    case SyncError.alreadyRunning: "Another sync with this iPod is running."
+    case SyncError.alreadyRunning: "A sync with this iPod is running, or jacket is testing its disk. Try again when that's over."
     case SyncError.databaseChangedByOthers: "Another program changed the iPod's database during the sync. jacket stopped without overwriting it."
     case SyncError.tooMuchSelected(let n): "The selection doesn't fit: \(size(n)) too much."
     case SyncError.podFailed(let why): "The iPod stopped taking data: \(why). Everything up to the last database write is on it."
@@ -108,10 +119,18 @@ func describe(_ e: any Error) -> String {
     }
 }
 
+/// Asks the gate, and says so if the iPod isn't just without a database but empty.
+func access(_ pod: Pod, _ gate: (Pod) throws -> WriteAccess) throws -> WriteAccess {
+    do { return try gate(pod) } catch GateError.needsFinderSetup where pod.isBlank {
+        throw fail("This iPod's disk is empty, and jacket can't set up this model yet. The Finder can, by restoring it. That erases everything on the iPod.")
+    }
+}
+
 func showBasics(_ pod: Pod) {
     print("\(pod.modelName), \(pod.volumeName)")
     print("  model number  \(pod.modelNumber ?? "unknown")")
     print("  GUID          \(pod.guid?.description ?? "not found")\(pod.guidSource.map { " (from \($0.rawValue))" } ?? "")")
+    if pod.model != .unknown { print("  support       \(pod.model.generation.capabilities.map { $0.isExperimental ? "experimental, never tried on this model" : "yes" } ?? "no")") }
     print("  file system   \(pod.filesystem.rawValue)\(pod.isReadOnly ? ", read-only" : "")")
     print("  space         \(size(pod.freeSpace)) free of \(size(pod.capacity))")
 }
@@ -143,6 +162,78 @@ func show(_ plan: SyncPlan) {
     if let other = plan.otherLibrary { print("This iPod was filled from \(other).") }
 }
 
+/// Looks at an iPod's health. Progress goes to standard error, the report to standard output.
+func diagnose(_ args: Arguments) async throws {
+    DiskThread.leaveNoAccessDatesAnywhere()
+    let pod = try args.pod()
+    let kind = try args.options["--read-test"].map { v in guard let k = ReadPlan.Kind(rawValue: v) else { throw fail("--read-test takes quick or full") }; return k }
+    let readings = pod.guid.map { ReadingStore(folder: args.home.appending(path: "Diagnostics", directoryHint: .isDirectory)).readings(of: $0.description) } ?? []
+    // Neither asks nor reads while a sync is running. The lock also holds against the app.
+    let lock = try pod.guid.map { try PodLock($0, folder: args.work) }
+    defer { lock?.release() }
+    var facts = try await Facts.gather(pod, readings: readings, onStage: { warn($0.text + "...") })
+    ModelStore(home: args.home).remember(facts)
+
+    if let kind {
+        let plan = facts.plan(kind), volume = pod.layout.volume
+        guard plan.bytes > 0 else { throw fail("There are no songs to read.") }
+        warn(kind == .quick ? "Reading samples of \(size(plan.musicBytes)) of music for about a minute. Ctrl-C ends the test."
+            : "Reading \(size(plan.bytes)). That takes \(time(plan.seconds(at: 30e6))) at 30 MB/s and \(time(plan.seconds(at: 12e6))) at 12 MB/s. Ctrl-C ends the test.")
+        let test = ReadTest(plan, reader: UncachedReader(volume: volume)) { DiskRegistry(behind: volume)?.counters }
+        signal(SIGINT, SIG_IGN)
+        let interrupts = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+        interrupts.setEventHandler { test.cancel() }
+        interrupts.resume()
+        let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Testing an iPod's disk")
+        defer { ProcessInfo.processInfo.endActivity(activity) }
+        let ticker = Ticker()
+        facts.readTest = await test.run { ticker.show($0) }
+        ticker.end()
+        interrupts.cancel()
+        signal(SIGINT, SIG_DFL)
+        if test.isReading { warn("The disk still hasn't answered the last read. Unplug the iPod if this program doesn't end.") }
+    }
+
+    var report = Report(facts)
+    if args.flags.contains("--anonymous") { report = report.withoutPrivateData() }
+    if args.flags.contains("--json") { print(String(decoding: try report.json(), as: UTF8.self)) } else {
+        print(report.text())
+        if readings.isEmpty {
+            print("HOW TO READ THE DISK'S AND THE BATTERY'S VALUES ON THE IPOD")
+            for s in ServiceGuide.enter { print("  \(s.id). \(s.text)") }
+            print("  For the disk: " + ServiceGuide.smart.map(\.text).joined(separator: " "))
+            print("  For the battery: " + ServiceGuide.battery.map(\.text).joined(separator: " "))
+            print("  To leave: \(ServiceGuide.leave)")
+            for w in ServiceGuide.warnings { print("  Note: \(w)") }
+        }
+    }
+    if report.findings.contains(where: { $0.state == .problem }) { exit(2) }
+}
+
+func time(_ seconds: Double) -> String { seconds < 5400 ? "\(max(1, Int((seconds / 60).rounded()))) min" : String(format: "%.1f h", seconds / 3600) }
+
+/// One line about a running read test, rewritten in a terminal and printed now and then elsewhere.
+final class Ticker: @unchecked Sendable {
+    private let lock = NSLock(), isTerminal = isatty(STDERR_FILENO) == 1
+    private var last = Date.distantPast, reported = false
+    func show(_ p: ReadProgress) {
+        lock.withLock {
+            // A hanging read is worth a line of its own, once.
+            if p.isStalled, !reported { reported = true; put("The disk hasn't answered for \(Int(p.waiting)) s, at \(p.file ?? "?"). Waiting; Ctrl-C ends the test.", line: true) }
+            if !p.isStalled { reported = false }
+            guard Date.now.timeIntervalSince(last) >= (isTerminal ? 0.5 : 10) else { return }
+            last = .now
+            var t = "\(Int(p.fraction * 100)) %, \(size(p.result.bytesRead)), \(String(format: "%.1f", p.result.averageSpeed / 1e6)) MB/s"
+            if !p.result.unreadable.isEmpty { t += ", \(p.result.unreadableFiles.count) unreadable" }
+            if !p.result.slow.isEmpty { t += ", \(p.result.slow.count) slow" }
+            if p.isRepeating { t += ", reading slow places again" } else if let r = p.remaining { t += ", \(time(r)) left" }
+            put(t, line: !isTerminal)
+        }
+    }
+    func end() { if isTerminal { put("", line: true) } }
+    private func put(_ s: String, line: Bool) { FileHandle.standardError.write(Data(((isTerminal ? "\r\u{1B}[K" : "") + s + (line ? "\n" : "")).utf8)) }
+}
+
 func main() async throws {
     let list = CommandLine.arguments.dropFirst()
     guard let command = list.first, command != "help", command != "--help", command != "-h" else { print(help); return }
@@ -169,12 +260,16 @@ func main() async throws {
 
     case "verify":
         let pod = try args.pod()
+        // Says why there's no database. A save that was cut off is reported here, not finished.
+        if !FileManager.default.fileExists(atPath: pod.layout.database.path) { _ = try access(pod) { try WriteAccess.checking($0) } }
         let health = try PodHealth(of: pod)
         print("files: \(health.missing.count) missing, \(health.wrongSize.count) with another size, \(health.unused.count) unused; \(health.artwork.count) problems with pictures")
         for line in health.missing.map({ "missing " + $0 }) + health.wrongSize.map({ "size " + $0 }) + health.artwork { print("  \(line)") }
         let access = try WriteAccess.checking(pod)
         print("signature: matches GUID \(access.guid); jacket reproduces the database byte for byte. jacket may write to this iPod.")
         if !health.isSound { throw fail("The database and the files don't agree.") }
+
+    case "diagnose": try await diagnose(args)
 
     case "backup":
         let pod = try args.pod(), store = args.backups
@@ -189,14 +284,24 @@ func main() async throws {
     case "restore":
         let pod = try args.pod(), id = try args.value(1, "the backup")
         guard let guid = pod.guid else { throw GateError.noGUID }
+        let lock = try PodLock(guid, folder: args.work)
+        defer { lock.release() }
         guard let b = args.backups.list(for: guid).first(where: { $0.id == id }) else { throw fail("There's no backup \(id).") }
         let missing = try args.backups.restore(b, to: pod)
         print("Databases of \(id) are back.")
         if !missing.isEmpty { print("\(missing.count) files they mention are no longer on the iPod:\n" + missing.map { "  " + $0 }.joined(separator: "\n")) }
 
     case "initialize":
-        let pod = try args.pod(), access = try WriteAccess.initializing(pod, named: args.value(1, "the name"))
-        print("Set up. GUID \(access.guid).")
+        let pod = try args.pod(), name = try args.value(1, "the name")
+        _ = try pod.supportedCapabilities
+        guard let guid = pod.guid else { throw GateError.noGUID }
+        let lock = try PodLock(guid, folder: args.work)
+        defer { lock.release() }
+        // As in the app: no write without a backup.
+        let backup: Backup
+        do { backup = try args.backups.create(of: pod) } catch { throw fail("The iPod couldn't be backed up, so nothing was changed. (\(error))") }
+        let access = try access(pod) { try WriteAccess.initializing($0, named: name) }
+        print("Set up. GUID \(access.guid).\nbackup from before: \(backup.id)")
 
     case "plan":
         let pod = try args.pod(), state = try PodState(reading: pod)
@@ -205,10 +310,11 @@ func main() async throws {
     case "sync":
         let pod = try args.pod()
         if pod.usb != nil { warn(finderHint) }
-        let access = try WriteAccess.checking(pod), library = try await scan(args), plan = try makePlan(args, library, PodState(reading: pod))
-        var options = SyncOptions(backups: args.backups, workFolder: args.home.appending(path: "Work", directoryHint: .isDirectory))
+        let access = try access(pod) { try WriteAccess.checking($0, lockingIn: args.work) }, library = try await scan(args), plan = try makePlan(args, library, PodState(reading: pod))
+        var options = SyncOptions(backups: args.backups, workFolder: args.work)
         options.writesArtwork = !args.flags.contains("--no-artwork")
         options.readsBack = !args.flags.contains("--no-read-back")
+        options.acceptsExperimental = args.flags.contains("--experimental")
         #if DEBUG
         let faults = Faults()
         options.step = faults.step
@@ -243,7 +349,12 @@ func main() async throws {
         print("backup before this sync: \(report.backupID)")
         if report.ending != .complete || !report.failures.isEmpty { exit(2) }
 
-    case "eject": try await args.pod().eject(); print("Ejected.")
+    case "eject":
+        // Between two songs of a sync no file is open, so macOS wouldn't refuse.
+        let pod = try args.pod(), lock = try pod.guid.map { try PodLock($0, folder: args.work) }
+        defer { lock?.release() }
+        try await pod.eject()
+        print("Ejected.")
     default: throw fail("unknown command \(command)\n\n\(help)")
     }
 }

@@ -1,7 +1,8 @@
 /* Reads and writes iPod databases with libgpod.
  *   reference dump <mount>            prints everything it finds, one field per line, texts in hex
  *   reference rewrite <mount>         reads and writes the databases back
- *   reference create <mount> <image>  fills an iPod with three tracks that have something in every field */
+ *   reference create <mount> <image>  fills an iPod with three tracks that have something in every field
+ * MODEL is the iPod's order number, SIZES the picture sizes that dump looks at. */
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <gpod/itdb.h>
 #include <stdio.h>
@@ -28,7 +29,7 @@ int main(int argc, char **argv) {
     GError *e = NULL;
     if (argc < 3) return 64;
     const char *mount = argv[2];
-    if (!strcmp(argv[1], "create")) check(GINT_TO_POINTER(itdb_init_ipod(mount, "xC293", "Reference", &e)), e, "init");
+    if (!strcmp(argv[1], "create")) check(GINT_TO_POINTER(itdb_init_ipod(mount, getenv("MODEL"), "Reference", &e)), e, "init");
     Itdb_iTunesDB *db = itdb_parse(mount, &e);
     check(db, e, "parse");
     itdb_device_set_sysinfo(db->device, "FirewireGuid", "0x000A27001A2B3C4D");
@@ -44,13 +45,13 @@ int main(int argc, char **argv) {
             NUMBERS
 #undef X
             printf("type1=%d\ntype2=%d\n", t->type1, t->type2);
-            int sizes[] = {55, 128, 320};
-            for (int i = 0; i < 3; i++) {
-                GdkPixbuf *p = t->has_artwork == 1 ? itdb_artwork_get_pixbuf(db->device, t->artwork, sizes[i], sizes[i]) : NULL;
+            for (const char *s = getenv("SIZES"); s && *s; s = strchr(s, ',') ? strchr(s, ',') + 1 : NULL) {
+                int size = atoi(s);
+                GdkPixbuf *p = t->has_artwork == 1 ? itdb_artwork_get_pixbuf(db->device, t->artwork, size, size) : NULL;
                 if (!p) continue;
                 int w = gdk_pixbuf_get_width(p), h = gdk_pixbuf_get_height(p);
                 guchar *c = gdk_pixbuf_get_pixels(p) + h / 2 * gdk_pixbuf_get_rowstride(p) + w / 2 * gdk_pixbuf_get_n_channels(p);
-                printf("pixels%d=%dx%d %d,%d,%d\n", sizes[i], w, h, c[0] >> 3, c[1] >> 2, c[2] >> 3);
+                printf("pixels%d=%dx%d %d,%d,%d\n", size, w, h, c[0] >> 3, c[1] >> 2, c[2] >> 3);
             }
         }
         for (GList *l = db->playlists; l; l = l->next) {

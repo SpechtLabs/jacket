@@ -9,11 +9,15 @@ public struct PodPage: Sendable, Equatable {
         case safeToUnplug
         /// Can't be written to.
         case needsSetup, blank, unreadable, refused
+        /// jacket knows this iPod, but the engine can't write to its model.
+        case unsupported
         /// Someone else's music on it: undecided, or decided to leave it alone.
         case stranger, leftAlone
         case withoutLibrary, tooMuch
         /// Everything is ready, but nobody has said yet that the Finder leaves this iPod alone.
         case finderCheck
+        /// jacket was never tried on this model, and nobody has agreed to do it yet.
+        case experimental
         case erasing, pending, upToDate
         case syncing, done
     }
@@ -66,14 +70,15 @@ extension AppModel {
         guard let pod = connectedPod else {
             if wasEjected { return page(.safeToUnplug, "\(podName) is safe to unplug", "Take it with you. jacket notices when it's back.") }
             if isMounting { return page(.mounting, "Found an iPod", "Waiting for its disk to appear. That can take a few seconds.") }
-            if device == .withoutDisk { return page(.withoutDisk, "The iPod's disk isn't showing", Wording.withoutDisk) }
-            return podState == nil ? page(.waiting, "Connect your iPod", "Plug an iPod classic into this Mac with its cable. jacket recognises it by itself and shows what a sync would do.")
+            if case .withoutDisk = device { return page(.withoutDisk, "The iPod's disk isn't showing", Wording.withoutDisk) }
+            return podState == nil ? page(.waiting, "Connect your iPod", "Plug an iPod into this Mac with its cable. jacket recognises it by itself and shows what a sync would do.")
                 : page(.waiting, "\(podName) isn't connected", "Plug it in and jacket carries on by itself. Until then you can choose the music for the next sync.")
         }
         switch pod.problem {
         case .needsSetup: return page(.needsSetup, "This iPod has no music database yet", "jacket can set it up. That adds folders and an empty database, and removes nothing. What is there now is backed up first.")
         case .blank: return page(.blank, "This iPod's disk is empty", Wording.blank)
         case .unreadable: return page(.unreadable, "jacket can't read this iPod's music database", "It may be damaged. jacket won't write to the iPod in this state, so nothing on it changes.")
+        case .unsupported: return page(.unsupported, "jacket can't sync this iPod", Wording.unsupported(pod.model))
         case .refused(let why): return page(.refused, "jacket won't write to this iPod", why)
         case nil: break
         }
@@ -83,6 +88,7 @@ extension AppModel {
         if let latest, latest.report.ending == .complete, plan.isEmpty || latest.report.failures.count >= plan.count { return page(.done, "Done", latest.short + " Eject it before you unplug it.") }
         if plan.isEmpty { return page(.upToDate, "Up to date", "\(pod.name) matches your selection.") }
         if plan.space.isTooMuch { return page(.tooMuch, "That's \(Wording.size(-plan.space.freeAfter)) too much", "Untick some music, then sync.") }
+        if needsConsent { return page(.experimental, Wording.experimentalTitle, Wording.experimental(pod.state?.modelName)) }
         if needsFinderCheck { return page(.finderCheck, Wording.finderTitle, Wording.finder) }
         if isErasing { return page(.erasing, "Ready to erase and sync", Wording.plan(plan) + " Nothing has been deleted yet.") }
         let isFirst = pod.state?.tracks.isEmpty == true

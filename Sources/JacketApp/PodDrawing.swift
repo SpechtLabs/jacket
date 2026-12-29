@@ -1,64 +1,144 @@
 import JacketModel
 import SwiftUI
 
-/// An iPod classic, drawn. All measures are parts of its width; the real one is 61.8 by 103.5 mm.
+/// An iPod, drawn from its ``PodLook``.
 struct PodDrawing<Screen: View>: View {
-    let height: Double, isBlack: Bool
+    let look: PodLook
+    /// Points per millimetre.
+    let scale: Double
     var isOn = true
     @ViewBuilder var screen: Screen
 
-    private var w: Double { height * 61.8 / 103.5 }
-    private func grey(_ v: Double) -> Color { Color(white: v) }
-
     var body: some View {
-        VStack(spacing: 0) {
-            screenGlass.padding(.top, w * 0.085)
-            Spacer(minLength: 0)
-            wheel.padding(.bottom, w * 0.115)
+        ZStack(alignment: .topLeading) {
+            ForEach(look.top, id: \.lowerBound) { r in
+                place(RoundedRectangle(cornerRadius: 0.4 * scale).fill(Color(paint: look.front)).overlay { RoundedRectangle(cornerRadius: 0.4 * scale).fill(.black.opacity(0.25)) },
+                      CGRect(x: r.lowerBound, y: -0.8, width: r.upperBound - r.lowerBound, height: 1.6))
+            }
+            casing
+            if let window = look.window, let lit = look.screen {
+                let glass = RoundedRectangle(cornerRadius: look.windowCorner * scale, style: .continuous)
+                place(glass.fill(Color(paint: look.glass)).overlay { glass.stroke(.black.opacity(0.25), lineWidth: 0.5) }, window)
+                place(display(lit), lit)
+            }
+            controls
         }
-        .frame(width: w, height: height)
-        .background {
-            RoundedRectangle(cornerRadius: w * 0.075, style: .continuous).fill(isBlack ? grey(0.17) : grey(0.86))
-                .overlay { RoundedRectangle(cornerRadius: w * 0.075, style: .continuous).strokeBorder(isBlack ? grey(0.38) : grey(0.98), lineWidth: max(1, w * 0.008)) }
-                .overlay { RoundedRectangle(cornerRadius: w * 0.075, style: .continuous).stroke(grey(isBlack ? 0 : 0.55), lineWidth: 0.5) }
-                .shadow(color: .black.opacity(0.22), radius: w * 0.05, y: w * 0.03)
-        }
-        .accessibilityHidden(true)
+        .frame(width: look.size.width * scale, height: look.size.height * scale, alignment: .topLeading)
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.22), radius: 3 * scale, y: 1.8 * scale)
     }
 
-    private var screenGlass: some View {
+    private func place(_ view: some View, _ r: CGRect) -> some View {
+        view.frame(width: r.width * scale, height: r.height * scale).offset(x: r.minX * scale, y: r.minY * scale)
+    }
+
+    private var casing: some View {
+        let shape = RoundedRectangle(cornerRadius: look.corner * scale, style: .continuous)
+        return shape.fill(Color(paint: look.front))
+            .overlay {
+                switch look.shape {
+                case .plate: shape.strokeBorder(Color(paint: look.edge), lineWidth: max(1, 0.5 * scale))
+                // Metal that bends away to both sides.
+                case .tube: shape.fill(LinearGradient(stops: [.init(color: .black.opacity(0.3), location: 0), .init(color: .white.opacity(0.22), location: 0.05), .init(color: .clear, location: 0.13),
+                                                              .init(color: .clear, location: 0.87), .init(color: .white.opacity(0.16), location: 0.95), .init(color: .black.opacity(0.3), location: 1)], startPoint: .leading, endPoint: .trailing))
+                    .overlay { shape.strokeBorder(Color(paint: look.edge).opacity(0.4), lineWidth: max(0.75, 0.2 * scale)) }
+                }
+            }
+            .overlay { shape.stroke(Color.black.opacity(0.45), lineWidth: 0.5) }
+            .overlay(alignment: .top) { if let seam = look.seam { Rectangle().fill(.black.opacity(0.16)).frame(height: 0.75).offset(y: seam * scale) } }
+    }
+
+    private func display(_ r: CGRect) -> some View {
+        let canvas = look.canvas, isMonochrome = look.display == .monochrome
+        return screen
+            .frame(width: canvas.width, height: canvas.height)
+            .background(isOn ? Color.white : Color(white: isMonochrome ? 0.6 : 0.1))
+            .environment(\.colorScheme, .light)
+            .grayscale(isMonochrome ? 1 : 0)
+            // The old displays: dark grey on a pale green grey.
+            .overlay { if isMonochrome { Color(red: 0.80, green: 0.85, blue: 0.80).blendMode(.multiply) } }
+            .clipShape(.rect(cornerRadius: 2))
+            .scaleEffect(r.width * scale / canvas.width)
+    }
+
+    private let line = Color.black.opacity(0.18)
+
+    private func disc(_ paint: PodLook.Paint) -> some View { Circle().fill(Color(paint: paint)).strokeBorder(line, lineWidth: 0.75) }
+
+    @ViewBuilder private var controls: some View {
+        switch look.controls {
+        case .clickWheel(let w): place(clickWheel(w), w.frame)
+        case .ring(let w, let scroll): place(ring(w, scroll), w.frame)
+        case .row(let y, let diameter, let pitch, let w):
+            ForEach(Array(["backward.end.alt.fill", "", "playpause.fill", "forward.end.alt.fill"].enumerated()), id: \.offset) { i, name in
+                let d = diameter * scale
+                place(ZStack {
+                    disc(look.wheel)
+                    if name.isEmpty { Text("MENU").font(.system(size: d * 0.23, weight: .bold)) } else { Image(systemName: name).font(.system(size: d * 0.28)) }
+                }.foregroundStyle(Color(paint: look.sign)), CGRect(x: look.size.width / 2 + (Double(i) - 1.5) * pitch - diameter / 2, y: y - diameter / 2, width: diameter, height: diameter))
+            }
+            place(ZStack { disc(look.wheel); disc(look.button).frame(width: w.button * scale) }, w.frame)
+        case .pad(let w): place(pad(w), w.frame)
+        case .home(let w):
+            place(ZStack { disc(look.wheel); Circle().strokeBorder(Color(paint: look.sign), lineWidth: 0.4 * scale).frame(width: w.button * scale) }, w.frame)
+        case .clip(let r):
+            let shape = RoundedRectangle(cornerRadius: 1.6 * scale, style: .continuous)
+            place(shape.fill(Color(paint: look.wheel)).overlay { shape.strokeBorder(.white.opacity(0.9), lineWidth: 0.3 * scale) }.overlay { shape.stroke(.black.opacity(0.4), lineWidth: 0.5) }
+                .overlay(alignment: .top) { Capsule().fill(Color(paint: look.button)).frame(width: r.width * 0.72 * scale, height: 1.5 * scale).padding(.top, 1.3 * scale) }, r)
+        case .none: EmptyView()
+        }
+    }
+
+    private func signs(_ d: Double, at part: Double, size: Double = 0.065, top: some View, bottom: some View) -> some View {
         ZStack {
-            RoundedRectangle(cornerRadius: w * 0.025, style: .continuous).fill(grey(0.04))
-            screen
-                .frame(width: PodScreen.size.width, height: PodScreen.size.height)
-                .background(isOn ? Color.white : grey(0.1))
-                .environment(\.colorScheme, .light)
-                .clipShape(.rect(cornerRadius: 3))
-                .scaleEffect(w * 0.8 / PodScreen.size.width)
-                .frame(width: w * 0.8, height: w * 0.6)
-        }
-        .frame(width: w * 0.85, height: w * 0.65)
+            top.offset(y: -d * part)
+            Image(systemName: "backward.end.alt.fill").font(.system(size: d * size)).offset(x: -d * part)
+            Image(systemName: "forward.end.alt.fill").font(.system(size: d * size)).offset(x: d * part)
+            bottom.offset(y: d * part)
+        }.foregroundStyle(Color(paint: look.sign))
     }
 
-    private var wheel: some View {
-        let d = w * 0.64, ink = isBlack ? grey(0.85) : grey(0.5)
+    private func clickWheel(_ w: PodLook.Wheel) -> some View {
+        let d = w.diameter * scale
         return ZStack {
-            Circle().fill(isBlack ? grey(0.09) : grey(0.97))
-            Circle().strokeBorder(isBlack ? grey(0.24) : grey(0.78), lineWidth: 0.75)
-            Circle().fill(isBlack ? grey(0.17) : grey(0.86)).frame(width: d * 0.36)
-            Circle().strokeBorder(isBlack ? grey(0.27) : grey(0.74), lineWidth: 0.75).frame(width: d * 0.36)
-            Text("MENU").font(.system(size: d * 0.075, weight: .bold)).offset(y: -d * 0.39)
-            Image(systemName: "backward.end.alt.fill").font(.system(size: d * 0.065)).offset(x: -d * 0.39)
-            Image(systemName: "forward.end.alt.fill").font(.system(size: d * 0.065)).offset(x: d * 0.39)
-            Image(systemName: "playpause.fill").font(.system(size: d * 0.065)).offset(y: d * 0.39)
+            disc(look.wheel)
+            disc(look.button).frame(width: w.button * scale)
+            signs(d, at: 0.4, top: Text("MENU").font(.system(size: d * 0.078, weight: .bold)), bottom: Image(systemName: "playpause.fill").font(.system(size: d * 0.065)))
         }
-        .foregroundStyle(ink).frame(width: d, height: d)
+    }
+
+    private func ring(_ w: PodLook.Wheel, _ scroll: Double) -> some View {
+        let d = w.diameter * scale
+        return ZStack {
+            disc(look.wheel)
+            // The gaps between the four buttons.
+            ForEach([45.0, 135], id: \.self) { Rectangle().fill(line).frame(width: d, height: 0.75).rotationEffect(.degrees($0)) }
+            disc(look.button).frame(width: scroll * scale)
+            disc(look.wheel).frame(width: w.button * scale)
+            signs(d, at: 0.448, size: 0.036, top: Text("menu").font(.system(size: d * 0.046, weight: .semibold)), bottom: Image(systemName: "playpause.fill").font(.system(size: d * 0.036)))
+        }
+    }
+
+    private func pad(_ w: PodLook.Wheel) -> some View {
+        let d = w.diameter * scale, at = (w.diameter + w.button) / 4 / w.diameter
+        func bold(_ name: String, _ size: Double) -> some View { Image(systemName: name).font(.system(size: d * size, weight: .bold)) }
+        return ZStack {
+            disc(look.wheel)
+            disc(look.button).frame(width: w.button * scale)
+            signs(d, at: at, top: bold("plus", 0.085), bottom: bold("minus", 0.085))
+            bold("playpause.fill", 0.13).foregroundStyle(Color(paint: look.playSign))
+        }
     }
 }
 
-/// The iPod's little screen, 320 by 240 like the real one.
+extension Color {
+    init(paint: PodLook.Paint) { self.init(.sRGB, red: Double(paint >> 16 & 255) / 255, green: Double(paint >> 8 & 255) / 255, blue: Double(paint & 255) / 255) }
+}
+
+/// What's on the iPod's little screen. It fits itself into wide, square and tall ones.
 struct PodScreen: View {
-    static let size = CGSize(width: 320, height: 240)
+    let size: CGSize
+    private var isTall: Bool { size.height > size.width }
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -93,13 +173,13 @@ struct PodScreen: View {
         case .withoutDisk: Image(systemName: "externaldrive.badge.questionmark").font(.system(size: 60, weight: .light)).foregroundStyle(Color(white: 0.6))
         case .safeToUnplug: message("checkmark", "Safe to unplug", nil)
         case .needsSetup, .blank: message("music.note", "No music yet", nil)
-        case .unreadable, .refused: message("lock", "Not touched", nil)
+        case .unreadable, .refused, .unsupported: message("lock", "Not touched", nil)
         case .stranger, .leftAlone:
             let songs = model.connectedPod?.state?.otherTracks.count ?? 0
             big(songs.formatted(.number.locale(Wording.locale)), "songs from elsewhere", nil)
         case .withoutLibrary, .upToDate: free("free")
         case .tooMuch: big("+" + Wording.size(-(model.plan?.space.freeAfter ?? 0)), "too much", nil)
-        case .pending, .finderCheck: changes
+        case .pending, .finderCheck, .experimental: changes
         case .erasing: big((model.plan?.erased.count ?? 0).formatted(.number.locale(Wording.locale)), "songs will be erased", nil)
         case .syncing: syncing
         case .done: message("checkmark", "Done", Wording.size(model.podState?.freeSpace ?? 0) + " free")
@@ -140,9 +220,10 @@ struct PodScreen: View {
 
     private var syncing: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
+            let layout = isTall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
+            layout {
                 if let t = model.currentTrack {
-                    Cover(albumID: t.albumID, size: 108, model: model, corner: 3).id(t.albumID).transition(.opacity)
+                    Cover(albumID: t.albumID, size: isTall ? 150 : 108, model: model, corner: 3).id(t.albumID).transition(.opacity)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(t.title).font(.system(size: 21, weight: .semibold)).lineLimit(2)
                         Text(t.artist).font(.system(size: 17)).lineLimit(1)
@@ -162,12 +243,15 @@ struct PodScreen: View {
 
 /// The plug that waits below an iPod that isn't there.
 struct WaitingCable: View {
+    /// As wide as a big iPod would be.
     let width: Double, isIn: Bool
+    var isSmall = false
+    private var part: Double { isSmall ? 0.42 : 1 }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack(spacing: 0) {
-            RoundedRectangle(cornerRadius: 1.5).fill(Color(white: 0.62)).frame(width: width * 0.25, height: width * 0.035)
-            RoundedRectangle(cornerRadius: width * 0.02).fill(Color(white: 0.96)).stroke(Color(white: 0.6), lineWidth: 0.75).frame(width: width * 0.32, height: width * 0.09)
+            RoundedRectangle(cornerRadius: 1.5).fill(Color(white: 0.62)).frame(width: width * 0.25 * part, height: width * 0.035)
+            RoundedRectangle(cornerRadius: width * 0.02).fill(Color(white: 0.96)).stroke(Color(white: 0.6), lineWidth: 0.75).frame(width: width * 0.32 * part, height: width * 0.09)
             Rectangle().fill(Color(white: 0.96)).stroke(Color(white: 0.6), lineWidth: 0.75).frame(width: width * 0.035, height: width * 0.14)
         }
         .phaseAnimator(reduceMotion || isIn ? [0.0] : [0.0, 1.0]) { view, up in view.offset(y: up == 1 ? -width * 0.035 : 0) } animation: { _ in .easeInOut(duration: 1.3) }

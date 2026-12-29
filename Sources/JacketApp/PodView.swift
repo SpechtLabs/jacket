@@ -12,13 +12,21 @@ struct PodView: View {
             let isWaiting = [.waiting, .withoutDisk, .mounting].contains(page.kind)
             // Room for the cable below it.
             let isTight = page.kind == .stranger && g.size.width < 860
-            let height = min(isWaiting ? 370 : isTight ? 300 : 430, max(250, (g.size.height - 72) / (isWaiting ? 1.18 : 1))), cable = height * 0.6 * 0.265
+            let height = min(isWaiting ? 370 : isTight ? 300 : 430, max(250, (g.size.height - 72) / (isWaiting ? 1.18 : 1))), look = PodLook(model.podModel.generation, model.podFinish), scale = look.scale(fitting: height), cable = look.plug == .none ? 0 : 61.8 * scale * 0.265
             ScrollView {
                 HStack(alignment: .center, spacing: g.size.width > 860 ? 64 : isTight ? 26 : 36) {
-                    PodDrawing(height: height, isBlack: model.podState?.isBlack ?? false, isOn: !isWaiting) { PodScreen() }
-                        .overlay(alignment: .bottom) { if isWaiting { WaitingCable(width: height * 0.6, isIn: page.kind != .waiting).offset(y: cable + (page.kind == .waiting ? 14 : -height * 0.02)) } }
-                        .padding(.bottom, isWaiting ? cable : 0)
-                        .animation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.2), value: isWaiting)
+                    VStack(spacing: 16) {
+                        PodDrawing(look: look, scale: scale, isOn: !isWaiting) { PodScreen(size: look.canvas) }
+                            .accessibilityElement(children: .ignore).accessibilityLabel(model.podDescription).accessibilityAddTraits(.isImage)
+                            .contextMenu { if !model.finishChoices.isEmpty { FinishMenu(model: model) } }
+                            .overlay(alignment: .bottom) { if isWaiting, look.plug != .none { WaitingCable(width: 61.8 * scale, isIn: page.kind != .waiting, isSmall: look.plug == .lightning).offset(y: cable + (page.kind == .waiting ? 14 : -height * 0.02)) } }
+                            .padding(.bottom, isWaiting ? cable : 0)
+                        if !isWaiting, model.podFinish == nil, !model.finishChoices.isEmpty {
+                            FinishMenu(model: model, title: "Which colour is it?").menuStyle(.button).controlSize(.small).fixedSize()
+                                .help("This iPod doesn't say which colour it has")
+                        }
+                    }
+                    .animation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.2), value: isWaiting)
                     Group { if page.kind == .stranger { FirstContactView() } else { PodText(page: page) } }
                         .frame(maxWidth: page.kind == .stranger ? 500 : 400, alignment: .leading)
                         .transition(.opacity)
@@ -43,7 +51,7 @@ private struct PodText: View {
             if model.connectedPod != nil {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(model.podName).font(.title2.weight(.semibold)).lineLimit(2)
-                    if model.podState != nil { Text(facts).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                    if model.podState != nil || page.kind == .unsupported { Text(facts).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 }.accessibilityElement(children: .combine)
             }
             VStack(alignment: .leading, spacing: 8) {
@@ -63,7 +71,7 @@ private struct PodText: View {
     /// "iPod classic 160 GB (late 2009). Last synced 3 days ago."
     private var facts: String {
         let s = model.podState
-        return [s?.modelName ?? "iPod", s.map { "\(Wording.capacity($0.capacity)) in all, \(Wording.size($0.freeSpace)) free" }, s?.lastSync.map { "Last synced \(Wording.day($0))" }].compactMap { $0 }.joined(separator: "\n")
+        return [model.podModel.name, model.podModel.generation.capabilities?.isExperimental == true ? Wording.experimentalFact : nil, s.map { "\(Wording.capacity($0.capacity)) in all, \(Wording.size($0.freeSpace)) free" }, s?.lastSync.map { "Last synced \(Wording.day($0))" }].compactMap { $0 }.joined(separator: "\n")
     }
 
     @ViewBuilder private var controls: some View {
@@ -88,6 +96,8 @@ private struct PodText: View {
                 Button("It's Off") { model.perform(.finderIsOff) }.buttonStyle(ProminentStyle()).help("jacket won't ask about this iPod again")
                 Button("Open the Finder") { Actions.showPod(model) }
             }.controlSize(.large)
+        case .experimental:
+            Button("Try It") { model.perform(.tryExperimental) }.buttonStyle(ProminentStyle()).controlSize(.large).help("jacket won't ask about this iPod again. Nothing happens before you press Sync.")
         case .syncing:
             Button(model.syncButton.title) { model.stop() }.controlSize(.large).disabled(!model.syncButton.isEnabled)
             Text("Keep the lid open and the Mac on power.").font(.callout.weight(.medium))
@@ -102,6 +112,11 @@ private struct PodText: View {
             }
         case .tooMuch: Button("Choose Music") { model.show(.selection) }.buttonStyle(ProminentStyle()).controlSize(.large)
         case .needsSetup, .blank: BigButton(title: "Set Up This iPod", detail: "backs up first", symbol: "wand.and.sparkles", spoken: "Set up this iPod. Backs up first.") { model.setUpPod() }
+        case .unsupported:
+            HStack(spacing: 10) {
+                Button("Eject", systemImage: "eject") { model.eject() }.disabled(!model.canEject)
+                Button("Show iPod in Finder") { Actions.showPod(model) }
+            }.controlSize(.large)
         case .unreadable, .refused, .withoutDisk:
             HStack(spacing: 10) {
                 Button("Look Again") { model.perform(.checkPod) }.controlSize(.large)

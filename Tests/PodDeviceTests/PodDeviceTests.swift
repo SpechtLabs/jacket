@@ -15,10 +15,16 @@ import TestSupport
     }
 
     /// A whole volume without `iPod_Control`, on a USB device with the given product number.
-    @Test func aBlankDiskIsAPodOnlyIfTheDeviceIsAClassic() throws {
+    @Test func aBlankDiskIsAPodOnlyIfTheDeviceIsOne() throws {
         let image = try DiskImage(.hfsPlusJournaled)
         func look(_ product: Int) -> Pod? { Pod(at: image.volume) { _ in USBIdentity(vendorID: USBIdentity.apple, productID: product, serialNumber: Sample.guid.description) } }
-        #expect(Pod(at: image.volume) == nil && look(0x1260) == nil)
+        #expect(Pod(at: image.volume) == nil && look(0x8600) == nil)
+        // An empty nano is recognised, but the gate doesn't let anybody set it up.
+        let nano = try #require(look(0x1260))
+        #expect(nano.isBlank && nano.model.generation == .nano2)
+        #expect(throws: GateError.needsFinderSetup) { try WriteAccess.initializing(nano, named: "No") }
+        #expect(throws: GateError.needsFinderSetup) { try WriteAccess.checking(nano) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: image.volume.path).allSatisfy { $0.hasPrefix(".") })
         let pod = try #require(look(USBIdentity.classicProduct))
         #expect(pod.isBlank && pod.guid == Sample.guid && PodConnection(pod) == .blank(pod))
         // Setting up makes the folders; afterwards it's an ordinary iPod.
@@ -57,6 +63,20 @@ import TestSupport
         try await pod.eject()
         image.forget()
         #expect(Pod(at: image.volume) == nil)
+    }
+
+    /// `statfs` on a folder answers with the disk it's on, here the Mac's own. Doesn't eject anything.
+    @Test func onlyAVolumeOfItsOwnCanBeEjected() throws {
+        func canBeEjected(_ pod: Pod) -> Bool {
+            var fs = statfs()
+            return statfs(pod.layout.volume.path, &fs) == 0 && pod.isMounted(fs)
+        }
+        let s = Scratch(), image = try DiskImage(.hfsPlusJournaled)
+        #expect(try !canBeEjected(FakePod.make(at: s.url)))
+        #expect(try canBeEjected(FakePod.make(at: image.volume)))
+        let inside = image.volume.appending(path: "copy", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+        #expect(try !canBeEjected(FakePod.make(at: inside)))
     }
 
     @Test func pathsStayInTheMusicFolder() {
@@ -131,7 +151,10 @@ import TestSupport
         try good.prefix(good.count - 9).write(to: waiting)
         #expect(throws: GateError.noDatabase) { try WriteAccess.checking(pod) }
         try good.write(to: waiting)
-        #expect(try WriteAccess.checking(pod).databaseHash == DurableFiles.sha256([UInt8](good)))
+        // It's a change, so only somebody who holds the lock may ask for it.
+        #expect(throws: GateError.unfinishedReplacement) { try WriteAccess.checking(pod) }
+        #expect(FileManager.default.fileExists(atPath: waiting.path) && !FileManager.default.fileExists(atPath: database.path))
+        #expect(try WriteAccess.checking(pod, finishing: true).databaseHash == DurableFiles.sha256([UInt8](good)))
         #expect(try Data(contentsOf: database) == good)
         #expect(!FileManager.default.fileExists(atPath: waiting.path))
     }
@@ -154,9 +177,9 @@ import TestSupport
         let image = try DiskImage(.hfsPlusJournaled)
         try FakePod.make(at: image.volume)
         try image.detach()
-        try run("/usr/bin/hdiutil", ["attach", image.file.path, "-nobrowse", "-readonly", "-mountpoint", image.volume.path, "-quiet"])
+        try image.attach(readOnly: true)
         #expect(throws: GateError.readOnlyVolume) { try WriteAccess.checking(#require(Pod(at: image.volume))) }
-        try run("/usr/bin/hdiutil", ["detach", image.volume.path, "-quiet"])
+        try image.detach()
         image.forget()
     }
 }
@@ -222,5 +245,36 @@ import TestSupport
         try Data(count: 60_000_000).write(to: source)
         #expect { try DurableFiles.copy(source, to: image.volume.appending(path: "g"), readBack: false) } throws: { ($0 as? FileError)?.isOutOfSpace == true }
         #expect(try FileManager.default.contentsOfDirectory(atPath: image.volume.path).filter { !$0.hasPrefix(".") } == ["f"])
+    }
+}
+
+@Suite struct CapabilityTests {
+    /// The device is believed before a file on its disk, and an unknown device isn't written to.
+    @Test func theProductNumberDecides() throws {
+        let image = try DiskImage(.fat32)
+        try FakePod.make(at: image.volume, model: "C293")
+        func look(_ product: Int) throws -> Pod { try #require(Pod(at: image.volume) { _ in USBIdentity(vendorID: USBIdentity.apple, productID: product, serialNumber: Sample.guid.description) }) }
+        #expect(try !WriteAccess.checking(look(0x1261)).capabilities.isExperimental)
+        #expect(try WriteAccess.checking(look(0x1262)).capabilities == PodModel.Generation.nano3.capabilities)
+        // This one wants no signature, and the database has one.
+        #expect(throws: GateError.unsupportedSignature(1)) { try WriteAccess.checking(look(0x1209)) }
+        #expect(throws: GateError.unsupportedGeneration(.nano5)) { try WriteAccess.checking(look(0x1265)) }
+        for p in [0x1206, 0x1290] { #expect(throws: GateError.unsupportedModel) { try WriteAccess.checking(look(p)) } }
+    }
+
+    /// If only the family is certain, that has to be enough to know what it needs.
+    @Test func sharedProductNumbersNeedTheSame() {
+        for g in PodModel.Generation.allCases { for c in g.candidates { #expect(c.capabilities == g.capabilities, "\(g)") } }
+    }
+
+    /// Sizes in bytes, as libgpod's table and real iPods' own descriptions give them.
+    @Test func coverSizes() {
+        func sizes(_ g: PodModel.Generation) -> [UInt32: Int] { Dictionary(uniqueKeysWithValues: g.capabilities!.artwork.map { ($0.id, $0.byteCount) }) }
+        #expect(sizes(.photo) == [1016: 39200, 1017: 6272])
+        #expect(sizes(.fifth) == [1028: 20000, 1029: 80000])
+        #expect(sizes(.nano1) == [1027: 20000, 1031: 3528] && sizes(.nano2) == sizes(.nano1))
+        #expect(sizes(.nano3) == [1055: 32768, 1060: 204_800, 1061: 6160, 1068: 32768])
+        #expect(sizes(.nano4) == [1055: 32768, 1068: 32768, 1071: 115_200, 1074: 5000, 1078: 12800, 1084: 115_200])
+        for g in [PodModel.Generation.third, .fourth, .miniAny] { #expect(sizes(g).isEmpty) }
     }
 }

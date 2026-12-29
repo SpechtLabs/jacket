@@ -22,9 +22,13 @@ What's ticked is on the iPod, and what isn't ticked isn't. Rules such as "add bu
 
 jacket doesn't fix tags, move files or write play counts back. Tools for that exist, and [sleeve](https://github.com/SpechtLabs/sleeve) is one of them. The two share no code, and jacket works with any folder of tagged music.
 
-## Only the iPod classic
+## The iPod classic first, others as an experiment
 
-It's the one with room for a whole library, and its signature is understood. Every other model would need its own research and a device to test on.
+The classic has room for a whole library, so jacket was built for it. Many older iPods use the same kind of database, without the signature or with the same one. What differs is in one description per model: signature, cover sizes, and whether songs can share a cover. The rest of the code doesn't ask which iPod it is.
+
+Nobody who worked on this had one of the other models. That's why jacket calls them experimental, asks before the first sync, and doesn't make a database from nothing there. The check before the first write is the same for all of them.
+
+A model stays out if jacket can't make its signature from public knowledge, or if macOS works against it. [Which iPods](../reference/ipods.md#why-not-the-others) has the reasons for each.
 
 ## Not in the Mac App Store
 

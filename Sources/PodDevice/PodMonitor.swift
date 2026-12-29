@@ -7,7 +7,7 @@ public enum PodConnection: Sendable, Equatable {
     case none
     /// An iPod is on the bus but its disk isn't mounted: disk use is off, or it's still starting.
     case attachedWithoutDisk(USBIdentity)
-    /// The disk of an iPod classic is mounted, but it has no `iPod_Control` folder: freshly restored or erased.
+    /// The disk of an iPod is mounted, but it has no `iPod_Control` folder: freshly restored or erased.
     case blank(Pod)
     case connected(Pod)
 
@@ -102,6 +102,7 @@ extension Pod {
     public func eject() async throws {
         var fs = statfs()
         guard statfs(layout.volume.path, &fs) == 0 else { throw FileError("statfs", layout.volume.path) }
+        guard isMounted(fs) else { throw EjectError(status: 0, isBusy: false) }
         let source = withUnsafeBytes(of: fs.f_mntfromname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         let queue = DispatchQueue(label: "jacket.eject")
         guard source.hasPrefix("/dev/disk"), let session = DASessionCreate(kCFAllocatorDefault),
@@ -112,6 +113,14 @@ extension Pod {
         let box = DiskBox(disk: disk)
         try await box.perform { disk, context in DADiskUnmount(disk, DADiskUnmountOptions(kDADiskUnmountOptionWhole), DiskBox.finished, context) }
         try await box.perform { disk, context in DADiskEject(disk, DADiskEjectOptions(kDADiskEjectOptionDefault), DiskBox.finished, context) }
+    }
+
+    /// Whether the iPod is a volume of its own. For a folder laid out like an iPod, `statfs` answers with the disk the
+    /// folder is on, which may be the Mac's.
+    func isMounted(_ fs: statfs) -> Bool {
+        guard let path = realpath(layout.volume.path, nil) else { return false }
+        defer { free(path) }
+        return withUnsafeBytes(of: fs.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) } == String(cString: path)
     }
 
     private struct DiskBox: @unchecked Sendable {

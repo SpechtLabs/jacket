@@ -13,12 +13,13 @@ permalink: /reference/commands/
 | `ipods` | Shows the connected iPod | |
 | `inspect <volume>` | Shows model, space, music and the last sync | |
 | `verify <volume>` | Checks files, signature and whether jacket may write | |
+| `diagnose <volume>` | Reports on the disk, the connection, the firmware and the music data. See [Check an iPod's health](../guides/diagnose.md) | |
 | `backup <volume>` | Copies the databases to the Mac, or everything with `--everything` | |
 | `backups <volume>` | Lists the backups of this iPod | |
 | `plan <volume> <library>` | Shows what a sync would do | |
 | `sync <volume> <library>` | Syncs | yes |
 | `restore <volume> <backup>` | Puts the databases of a backup back | yes |
-| `initialize <volume> <name>` | Sets up an iPod without any music | yes |
+| `initialize <volume> <name>` | Sets up an iPod classic without any music | yes |
 | `eject <volume>` | Ejects it | |
 
 ## Options
@@ -29,8 +30,12 @@ permalink: /reference/commands/
 | `--aac <kbit/s>` | `plan`, `sync` | Bit rate for Opus and Vorbis, 96 to 320. Default: 256 |
 | `--start-fresh` | `plan`, `sync` | Also removes music that jacket didn't put there |
 | `--no-artwork` | `sync` | Leaves covers out |
+| `--experimental` | `sync` | Goes ahead on a model that jacket was never tried on. Only needed for the first sync |
 | `--no-read-back` | `sync` | Doesn't read copied files back to compare them. Faster |
 | `--everything` | `backup` | Copies the whole disk |
+| `--read-test <kind>` | `diagnose` | Also reads songs from the disk: `quick` for about a minute, `full` for all of them. <kbd>Ctrl</kbd>+<kbd>C</kbd> ends it and still prints the report |
+| `--json` | `diagnose` | Prints the report as JSON |
+| `--anonymous` | `diagnose` | Leaves out the serial number, the GUID and the volume's name |
 | `--home <folder>` | all | Where backups, work files and the library cache go |
 
 ## Exit status
@@ -39,4 +44,4 @@ permalink: /reference/commands/
 | ------ | ------- |
 | 0 | Everything worked |
 | 1 | It couldn't start, or stopped with the error it printed |
-| 2 | `sync` ended early, or some songs failed. The iPod is in order |
+| 2 | `sync` ended early, or some songs failed. The iPod is in order. For `diagnose`: it found a problem |

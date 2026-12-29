@@ -21,7 +21,7 @@ struct BottomBar: View {
             } else {
                 line { Text(model.tickedSummary.isEmpty ? "No iPod yet" : model.tickedSummary) } trailing: { EmptyView() }
                 RoundedRectangle(cornerRadius: 5).fill(.quaternary.opacity(0.6)).frame(height: 16).accessibilityHidden(true)
-                Text(model.connectedPod == nil ? "Connect an iPod to see what fits." : "What fits shows up here once jacket can read the iPod.").foregroundStyle(.secondary).frame(height: 16)
+                Text(model.connectedPod == nil ? "Connect an iPod to see what fits." : model.connectedPod?.problem == .unsupported ? "jacket can't sync the connected iPod." : "What fits shows up here once jacket can read the iPod.").foregroundStyle(.secondary).frame(height: 16)
             }
         }
         .font(.callout).monospacedDigit()

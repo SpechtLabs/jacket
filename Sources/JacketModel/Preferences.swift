@@ -25,10 +25,15 @@ public final class Preferences {
 
     /// iPods, by id, for which the person said that the Finder doesn't sync them.
     var finderChecked: [String] { get { get("finderChecked") ?? [] } set { set(newValue, "finderChecked") } }
+    /// iPods, by id, for which the person agreed to try jacket although it was never tried on their model.
+    var experimentalAccepted: [String] { get { get("experimentalAccepted") ?? [] } set { set(newValue, "experimentalAccepted") } }
     /// iPods that jacket made the database for.
     var setUpHere: [String] { get { get("setUpHere") ?? [] } set { set(newValue, "setUpHere") } }
     /// iPods for which the advice to start with one album was dismissed.
     var smallStartDismissed: [String] { get { get("smallStartDismissed") ?? [] } set { set(newValue, "smallStartDismissed") } }
+
+    /// The case colours people picked for their iPods, by id: "blue" or "blue 2015".
+    var podFinishes: [String: String] { get { get("podFinishes") ?? [:] } set { set(newValue, "podFinishes") } }
 
     /// The library folder. Follows it if it was moved. `mounting` may connect to a server and take a while, so call it off the main thread.
     nonisolated static func resolve(path: String?, bookmark: Data?, mounting: Bool) -> URL? {

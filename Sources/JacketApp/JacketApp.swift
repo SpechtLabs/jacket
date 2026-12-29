@@ -1,5 +1,6 @@
 import AppKit
 import JacketModel
+import PodDevice
 import SwiftUI
 
 @main
@@ -35,7 +36,7 @@ struct JacketApp: App {
 }
 
 /// What the command line asks for: `--demo [scene]` runs on invented music and an invented iPod,
-/// `--appearance light|dark` fixes the appearance.
+/// `--ipod "nano4 blue"` makes that one another model, `--appearance light|dark` fixes the appearance.
 @MainActor final class Launch {
     static let shared = Launch()
     let model: AppModel
@@ -54,6 +55,7 @@ struct JacketApp: App {
         UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
         let a = CommandLine.arguments
         if a.contains("--scenes") { print(DemoScene.allCases.map(\.rawValue).joined(separator: "\n")); exit(0) }
+        if a.contains("--ipods") { print(PodModel.Generation.allCases.filter { $0.candidates == [$0] }.map(\.rawValue).joined(separator: "\n")); exit(0) }
         func value(_ name: String) -> String? { a.firstIndex(of: name).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
         appearance = switch value("--appearance") { case "dark": NSAppearance(named: .darkAqua); case "light": NSAppearance(named: .aqua); default: nil }
         isCheck = a.contains("--demo") && a.contains("--check")
@@ -61,9 +63,12 @@ struct JacketApp: App {
         if a.contains("--demo") {
             let scene = value("--demo").flatMap(DemoScene.init) ?? .selection
             self.scene = scene
-            model = DemoBackend.model(scene, pace: scene == .done || scene == .stopped ? .milliseconds(5) : .milliseconds(capture == nil ? 150 : 700))
+            let pod = value("--ipod").flatMap(PodModel.init(description:))
+            if a.contains("--ipod"), pod == nil { FileHandle.standardError.write(Data("jacket: there was no such iPod\n".utf8)); exit(2) }
+            model = DemoBackend.model(scene, showing: pod, pace: scene == .done || scene == .stopped ? .milliseconds(5) : .milliseconds(capture == nil ? 150 : 700))
         } else {
             scene = nil
+            LiveBackend.leaveNoAccessDates()
             model = AppModel(backend: LiveBackend(home: AppModel.standardHome), preferences: Preferences(), home: AppModel.standardHome)
         }
     }
@@ -73,4 +78,8 @@ struct JacketApp: App {
 @MainActor @Observable final class WindowState {
     var isChoosingLibrary = false
     var showsInspector = false
+    /// For pictures: which sheet of the diagnostics to open.
+    var openSheet: String?
+    /// For pictures: the section of the diagnostics to scroll to.
+    var scrollTarget: String?
 }

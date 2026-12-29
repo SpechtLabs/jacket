@@ -16,7 +16,26 @@ import TestSupport
         // Without a database nothing happens until someone asks for it.
         var r = try cli("sync", volume.path, root.path)
         #expect(r.status == 1); #expect(r.output.contains("initialize"))
-        #expect(try cli("initialize", volume.path, "My iPod").status == 0)
+        // Not while something else, such as a disk test in the app, has the iPod.
+        let lock = try PodLock(Sample.guid, folder: URL(filePath: home).appending(path: "Work"))
+        r = try cli("initialize", volume.path, "My iPod")
+        #expect(r.status == 1); #expect(r.output.contains("A sync with this iPod is running"))
+        #expect(!FileManager.default.fileExists(atPath: PodLayout(volume: volume).itunes.path))
+        lock.release()
+
+        // Not without a backup either. Here something is in the way of its folder.
+        let store = URL(filePath: home).appending(path: "Backups")
+        try Data().write(to: store)
+        r = try cli("initialize", volume.path, "My iPod")
+        #expect(r.status == 1); #expect(r.output.contains("couldn't be backed up, so nothing was changed"), "\(r.output)")
+        #expect(!FileManager.default.fileExists(atPath: PodLayout(volume: volume).itunes.path))
+        try FileManager.default.removeItem(at: store)
+
+        r = try cli("initialize", volume.path, "My iPod")
+        #expect(r.status == 0, "\(r.output)")
+        let first = try #require(BackupStore(folder: store).list(for: Sample.guid).first)
+        // From before the first write: only what was there.
+        #expect(first.files.map(\.path) == ["iPod_Control/Device/SysInfo"]); #expect(r.output.contains(first.id))
         r = try cli("inspect", volume.path)
         #expect(r.status == 0); #expect(r.output.contains("My iPod")); #expect(r.output.contains("0 tracks"))
 
@@ -25,7 +44,8 @@ import TestSupport
         #expect(r.status == 0, "\(r.output)"); #expect(r.output.contains("complete: 1 added"))
         #expect(try cli("verify", volume.path).status == 0)
         let backups = try cli("backups", volume.path).output.split(separator: "\n")
-        #expect(backups.count == 1)
+        // The newest comes first; the other one is from setting up.
+        #expect(backups.count == 2); #expect(backups.last?.hasPrefix(first.id) == true)
 
         r = try cli("plan", volume.path, root.path)
         #expect(r.output.contains("8 to add, 0 to remove, 1 to update"), "\(r.output)")
@@ -39,11 +59,31 @@ import TestSupport
         #expect(r.status == 1); #expect(r.output.contains("1 missing"))
         try data.write(to: file)
 
-        // Back to the empty database.
-        r = try cli("restore", volume.path, String(backups[0].prefix { $0 != " " }))
+        // Back to the empty database, but not while a sync or a disk test has the iPod. That comes before any other check.
+        let backup = String(backups[0].prefix { $0 != " " }), database = PodLayout(volume: volume).database, full = try DurableFiles.contents(database)
+        let busy = try PodLock(Sample.guid, folder: URL(filePath: home).appending(path: "Work"))
+        for id in [backup, "nonsense"] {
+            r = try cli("restore", volume.path, id)
+            #expect(r.status == 1); #expect(r.output.contains("A sync with this iPod is running"), "\(r.output)")
+        }
+        #expect(try DurableFiles.contents(database) == full)
+        busy.release()
+        r = try cli("restore", volume.path, backup)
         #expect(r.status == 0, "\(r.output)")
         #expect(try MusicDatabase(parsing: DurableFiles.contents(PodLayout(volume: volume).database)).tracks.isEmpty)
         #expect(try cli("nonsense").status == 1); #expect(try cli("sync", volume.path, root.path, "--only", "nothing").status == 1)
+    }
+
+    @Test func ejectingWaitsForASync() throws {
+        let s = Scratch(), image = try DiskImage(.hfsPlusJournaled), home = s.url.appending(path: "home"), eject = ["eject", image.volume.path, "--home", home.path]
+        try FakePod.make(at: image.volume)
+        let lock = try PodLock(Sample.guid, folder: home.appending(path: "Work"))
+        var r = try run(InterruptionTests.cli.path, eject, allowFailure: true)
+        #expect(r.status == 1); #expect(r.output.contains("A sync with this iPod is running"), "\(r.output)"); #expect(Pod(at: image.volume) != nil)
+        lock.release()
+        r = try run(InterruptionTests.cli.path, eject, allowFailure: true)
+        #expect(r.status == 0, "\(r.output)"); #expect(Pod(at: image.volume) == nil)
+        if r.status == 0 { image.forget() }
     }
 
     @Test func aForeignSignatureIsRefused() throws {
