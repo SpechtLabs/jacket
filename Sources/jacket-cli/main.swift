@@ -292,10 +292,16 @@ func main() async throws {
         if !missing.isEmpty { print("\(missing.count) files they mention are no longer on the iPod:\n" + missing.map { "  " + $0 }.joined(separator: "\n")) }
 
     case "initialize":
-        let pod = try args.pod(), name = try args.value(1, "the name"), lock = try pod.guid.map { try PodLock($0, folder: args.work) }
-        defer { lock?.release() }
+        let pod = try args.pod(), name = try args.value(1, "the name")
+        _ = try pod.supportedCapabilities
+        guard let guid = pod.guid else { throw GateError.noGUID }
+        let lock = try PodLock(guid, folder: args.work)
+        defer { lock.release() }
+        // As in the app: no write without a backup.
+        let backup: Backup
+        do { backup = try args.backups.create(of: pod) } catch { throw fail("The iPod couldn't be backed up, so nothing was changed. (\(error))") }
         let access = try access(pod) { try WriteAccess.initializing($0, named: name) }
-        print("Set up. GUID \(access.guid).")
+        print("Set up. GUID \(access.guid).\nbackup from before: \(backup.id)")
 
     case "plan":
         let pod = try args.pod(), state = try PodState(reading: pod)
