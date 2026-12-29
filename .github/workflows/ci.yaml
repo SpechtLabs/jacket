@@ -1,0 +1,173 @@
+name: CI
+
+# Everything a pull request runs. release.yaml runs it too, before a release.
+#
+# Renovate merges its own pull requests once "CI passed" is green, so whatever
+# an update could break has to be checked here. The check needs every job
+# below, and runs on every pull request: a workflow-level path filter would
+# leave a docs-only pull request without it. The changes job decides instead
+# which parts run.
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request supersedes its run in flight.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+  # mise itself, pinned, so that its cache fits.
+  # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
+  MISE_VERSION: 2026.12.1
+
+jobs:
+  # Which parts a pull request needs. The filter excludes rather than lists, so
+  # a new source directory runs everything by default. A manual run always runs
+  # everything.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+      docs: ${{ steps.files.outputs.docs }}
+    steps:
+      - name: List the pull request's files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          code=false
+          docs=false
+          if [ -z "$PR" ]; then
+            code=true
+            docs=true
+          else
+            while IFS= read -r file; do
+              case "$file" in
+                docs/* | .markdownlint-cli2.yaml) docs=true ;;
+                .mise.toml | .github/workflows/*) code=true docs=true ;;
+                *.md | LICENSE) ;;
+                *) code=true ;;
+              esac
+            done < <(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "docs=$docs" >> "$GITHUB_OUTPUT"
+          echo "Runs the code parts: $code, the docs: $docs"
+
+  # One job on purpose: Macs are scarce, and GitHub gives up on a job that finds
+  # none for a quarter of an hour. Two jobs fail twice as often.
+  mac:
+    name: Tests and disk image
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the build number counts commits
+
+      # They make their own music, databases and disk images. The comparison
+      # with libgpod needs Docker, which these runners don't have.
+      - name: Test
+        run: swift test
+
+      # The disk image as a release would make it, signed for nobody.
+      - name: Build the disk image
+        run: scripts/package.sh 0.0.0
+
+      - name: Open every screen of the app
+        run: scripts/launch-check.sh dist/stage/jacket.app
+
+      - name: Keep it for a week, to try a pull request
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jacket
+          path: dist/*.dmg
+          retention-days: 7
+
+  scripts:
+    name: Scripts and workflows
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: actionlint shellcheck
+
+      - name: Lint
+        run: mise run lint
+
+  docs:
+    name: Docs
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: node bun markdownlint-cli2
+
+      - name: Lint docs
+        run: mise run docs-lint
+
+      - name: Build docs
+        run: mise run docs-build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      # Renovate merges updates of the docs by itself, and a build that
+      # succeeds can still show visitors a blank page.
+      - name: Open every page in Chrome
+        run: mise run docs-check
+
+  # The one check that has to be green before anything merges. A new job only
+  # has to be added to needs here. It passes when every job passed or wasn't
+  # needed: a failed or cancelled job fails it, and so does a failed changes
+  # job, which would otherwise skip everything.
+  passed:
+    name: CI passed
+    if: always()
+    needs: [changes, mac, scripts, docs]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every job's result
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")')
+          if [ "$(echo "$RESULTS" | jq -r '.changes.result')" != "success" ]; then
+            echo "::error::The changes job didn't succeed, so nothing was checked"
+            exit 1
+          fi
+          if [ -n "$failed" ]; then
+            echo "::error::Failed or cancelled: $failed"
+            exit 1
+          fi

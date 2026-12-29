@@ -126,19 +126,17 @@ public struct MusicDatabase: Sendable, Equatable {
 
     /// Adds a track at the end and gives it its number in this database.
     public mutating func add(_ track: Track) {
-        var t = track
-        t.id = max(51, tracks.map(\.id).max() ?? 0) + 1
-        t.header.set64(header.u64(0x24), at: 0x124)
-        tracks.append(t)
-        isStale = true
+        add([track])
     }
 
     /// Adds many tracks at once.
     public mutating func add(_ new: [Track]) {
         var next = max(51, tracks.map(\.id).max() ?? 0)
+        let length = tracks.map(\.header.count).max() ?? 0
         for var t in new {
             next += 1
             t.id = next
+            t.padHeader(to: length)
             t.header.set64(header.u64(0x24), at: 0x124)
             tracks.append(t)
         }
@@ -192,15 +190,22 @@ public struct MusicDatabase: Sendable, Equatable {
         refreshGroups(kind: 8, tag: "mhii", list: "mhli", length: 80, id: \.artistID, describe: Self.artist)
         refreshComposers()
 
+        // iTunes keeps podcasts and the like out of the master playlist, or they'd show up under Songs. They stay out,
+        // behind everything else, so that a position means the same track in the list, the playlist and the indexes.
+        let listed = Set(playlists.first(where: \.isMaster)?.trackIDs ?? [])
+        func belongs(_ t: Track) -> Bool { listed.contains(t.id) || t.mediaType <= 1 }
+        let master = tracks.filter(belongs)
+        if master.count < tracks.count { tracks = master + tracks.filter { !belongs($0) } }
+
         let ids = Set(tracks.map(\.id))
-        let indexes = SortedIndex.objects(for: tracks)
+        let indexes = SortedIndex.objects(for: master)
         for i in sections.indices {
             guard case .playlists(let h, var lists) = sections[i].body else { continue }
             for j in lists.indices {
                 if lists[j].isMaster {
                     // Same order as the track list: positions in the indexes mean both.
                     let known = Dictionary(lists[j].items.map { ($0.trackID, $0) }, uniquingKeysWith: { a, _ in a })
-                    lists[j].items = tracks.enumerated().map { n, t in
+                    lists[j].items = master.enumerated().map { n, t in
                         guard var item = known[t.id] else { return Playlist.Item(trackID: t.id, position: n, added: t.dateAdded.seconds) }
                         if let p = item.objects.firstIndex(where: { $0.kind == DataObject.Kind.playlist }) { item.objects[p] = .position(n) }
                         return item

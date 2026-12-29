@@ -75,6 +75,13 @@ public struct Track: Sendable, Equatable {
         objects = []
     }
 
+    /// Makes the header at least this long, with zeros. iTunes' own headers are longer than ours, and all tracks of one database should agree.
+    mutating func padHeader(to length: Int) {
+        guard length > header.count else { return }
+        header += [UInt8](repeating: 0, count: length - header.count)
+        header.set32(UInt32(length), at: 4)
+    }
+
     init(header: [UInt8], objects: [DataObject], trailing: [UInt8]) { self.header = header; self.objects = objects; self.trailing = trailing }
 
     // MARK: Identity and state

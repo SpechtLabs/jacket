@@ -350,7 +350,7 @@ final class SyncRun {
         }
 
         let bytes = try database.serialized(signedFor: guid), hash = DurableFiles.sha256(bytes)
-        guard try Hash58.verify(bytes, guid: guid), let again = try? MusicDatabase(parsing: bytes), again.tracks.count == database.tracks.count, again.playlists.first?.trackIDs == database.tracks.map(\.id) else { throw SyncError.internalCheckFailed("music database") }
+        guard try Hash58.verify(bytes, guid: guid), let again = try? MusicDatabase(parsing: bytes), again.tracks.count == database.tracks.count, again.playlists.map(\.trackIDs) == database.playlists.map(\.trackIDs) else { throw SyncError.internalCheckFailed("music database") }
         record.entries = entries.values.sorted { $0.persistentID < $1.persistentID }
         let file = RecordFile(generations: [.init(databaseHash: databaseHash, record: committedRecord), .init(databaseHash: hash, record: record)])
         try DurableFiles.replace(RecordFile.url(layout), with: file.bytes(), step: options.step)
@@ -366,6 +366,7 @@ final class SyncRun {
         lastCommit = .now
         onEvent(.committed(done: done, total: plan.count))
 
+        // Also when they couldn't be merged: the file counts by position, and the positions have just changed.
         if hasPlayCounts {
             options.step("put play counts aside")
             let old = layout.itunes.appending(path: "Play Counts.bak")
@@ -404,7 +405,7 @@ struct FileNames {
     init(_ layout: PodLayout, used: [String]) {
         self.used = Set(used.map { $0.lowercased() })
         let names = (try? FileManager.default.contentsOfDirectory(atPath: layout.music.path)) ?? []
-        folders = names.filter { $0.wholeMatch(of: /F\d\d/) != nil }.sorted()
+        folders = names.filter { $0.wholeMatch(of: /[Ff]\d\d/) != nil }.sorted()
         if folders.isEmpty {
             folders = ["F00"]
             try? FileManager.default.createDirectory(at: layout.music.appending(path: "F00"), withIntermediateDirectories: true)

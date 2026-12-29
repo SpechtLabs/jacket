@@ -105,6 +105,29 @@ func fixture(_ name: String) throws -> [UInt8] {
         #expect(Set(read.tracks.map(\.id)).count == 29)
     }
 
+    /// What iTunes writes: longer track headers than ours, and podcasts only in their own playlist.
+    @Test func podcastsStayOutOfTheMasterPlaylist() throws {
+        var old = Sample.database(4)
+        old.updateTracks { i, t in t.padHeader(to: 0x270); if i == 1 { t.header.set32(4, at: 0xD0) } }
+        let podcast = old.tracks[1].id
+        for i in old.sections.indices {
+            guard case .playlists(let h, var lists) = old.sections[i].body else { continue }
+            for j in lists.indices where lists[j].isMaster { lists[j].items.removeAll { $0.trackID == podcast } }
+            old.sections[i].body = .playlists(listHeader: h, lists)
+        }
+        var db = try MusicDatabase(parsing: old.serialized(signedFor: nil))
+        db.addPlaylist(named: "Podcasts", trackIDs: [podcast])
+        db.add(Sample.track(40))
+        let read = try MusicDatabase(parsing: db.serialized(signedFor: Sample.guid))
+        #expect(read.tracks.count == 5)
+        #expect(read.tracks.last?.id == podcast)
+        #expect(read.playlists[0].trackIDs == read.tracks.dropLast().map(\.id))
+        #expect(read.playlists[1].trackIDs == [podcast])
+        let index = try #require(read.playlists[0].objects.first { $0.kind == DataObject.Kind.sortedIndex })
+        #expect(index.bytes.u32(24 + 4) == 4)
+        #expect(read.tracks.allSatisfy { $0.header.count == 0x270 && $0.header.u32(4) == 0x270 })
+    }
+
     @Test func otherPlaylistsLoseOnlyRemovedTracks() throws {
         var db = Sample.database(5)
         let ids = db.tracks.map(\.id)

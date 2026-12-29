@@ -3,3 +3,9 @@
 *.xcodeproj/
 DerivedData/
 .DS_Store
+dist/
+docs/node_modules/
+docs/.vuepress/.cache/
+docs/.vuepress/.temp/
+docs/.vuepress/dist/
+.github/commit-lint/node_modules/

@@ -28,8 +28,10 @@ public enum DurableFiles {
 
     static func flush(_ fd: Int32, _ path: String) throws {
         if fcntl(fd, F_FULLFSYNC) == 0 { return }
-        // Network and test volumes may not know F_FULLFSYNC.
-        guard errno == ENOTSUP || errno == EINVAL || errno == ENOTTY, fsync(fd) == 0 else { throw FileError("flush", path) }
+        // Network volumes and some USB bridges don't know how to empty a drive's cache and say so in different ways.
+        // A write error is the one answer that must not be passed over.
+        let code = errno
+        guard code != EIO, fsync(fd) == 0 else { throw FileError("flush", path, code == EIO ? code : errno) }
     }
 
     static func writeAll(_ fd: Int32, _ bytes: UnsafeRawBufferPointer, _ path: String) throws {

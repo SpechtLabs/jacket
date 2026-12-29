@@ -1,4 +1,11 @@
-# Swift comes with Xcode 27; nothing else is needed.
+# Swift comes with Xcode 27. These are the tools around it.
+[tools]
+actionlint = "1.7.12"
+shellcheck = "0.12.0"
+bun = "1.4.5"
+node = "24.23.0"
+markdownlint-cli2 = "0.24.2"
+
 [tasks.test]
 description = "Unit tests and a sample of the interruption tests"
 run = "swift test"
@@ -7,3 +14,30 @@ run = "swift test"
 description = "Interrupts a sync at every step, and compares with libgpod in a container (needs Docker)"
 env = { JACKET_ALL_STEPS = "1", JACKET_REFERENCE = "1" }
 run = "swift test"
+
+[tasks.package]
+description = "Build jacket.app and the disk image into dist/"
+run = "scripts/package.sh"
+
+[tasks.lint]
+description = "Lint the scripts and the workflows"
+run = ["shellcheck scripts/*.sh", "actionlint"]
+
+[tasks.docs-lint]
+description = "Lint the documentation"
+run = "markdownlint-cli2 'docs/**/*.md' CONTRIBUTING.md"
+
+[tasks.docs-dev]
+description = "Serve the documentation website locally with hot reload"
+dir = "docs"
+run = ["bun install", "bun run dev"]
+
+[tasks.docs-build]
+description = "Build the documentation website"
+dir = "docs"
+run = ["bun install --frozen-lockfile", "bun run build"]
+
+[tasks.docs-check]
+description = "Open every built documentation page in Chrome and fail on script errors"
+dir = "docs"
+run = "bun check-pages.ts"

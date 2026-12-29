@@ -55,6 +55,14 @@ import Testing
         #expect(again.pastSyncs.count == 2 && again.changeCount == 0)
     }
 
+    /// The power went between removing the old database's name and giving the new one.
+    @Test func songsShowUpAfterAPowerCutDuringASave() async throws {
+        let pod = try FakePod.make(at: volume), database = pod.layout.database
+        try FileManager.default.moveItem(at: database, to: database.appendingPathExtension("jacket-tmp"))
+        let m = await model()
+        #expect(m.connectedPod?.problem == nil && m.podState?.otherTracks.count == 3)
+    }
+
     @Test func aPodWithAWrongSignatureIsRefusedAndNotTouched() async throws {
         let pod = try FakePod.make(at: volume, foreignTracks: 0)
         var bytes = try Data(contentsOf: pod.layout.database)

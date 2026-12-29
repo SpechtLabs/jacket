@@ -113,8 +113,10 @@ public struct ArtworkDatabase: Sendable, Equatable {
             text.set32(UInt32(name.count), at: 0)
             text.set8(2, at: 4) // UTF-16
             text += name
-            while text.count % 4 != 0 { text.append(0) }
-            let file = DataObject.raw(3, body: text)
+            let padding = (4 - text.count % 4) % 4
+            text += [UInt8](repeating: 0, count: padding)
+            var file = DataObject.raw(3, body: text)
+            file.bytes.set8(UInt8(padding), at: 0x0F)
             var n = [UInt8].header("mhni", 76)
             n.set32(UInt32(76 + file.bytes.count), at: 8)
             n.set32(1, at: 0x0C)
