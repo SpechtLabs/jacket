@@ -17,6 +17,13 @@ public struct RecordEntry: Sendable, Codable, Hashable {
     /// Names to find the same recording again in a better copy.
     public var recordingID: String, releaseID: String
     public var added: Date
+
+    /// The entry for a library track as it is now. `coverHash` is what was put on the iPod, which may lag behind the library.
+    public init(_ track: LibraryTrack, persistentID: UInt64, coverHash: String?, added: Date) {
+        self.persistentID = persistentID; self.coverHash = coverHash; self.added = added
+        source = track.path; audioID = track.audioID; tagsHash = track.tags.podHash; sourceCodec = track.format.codec
+        recordingID = track.tags.recordingID; releaseID = track.tags.releaseID
+    }
 }
 
 /// Everything jacket remembers about an iPod. Lives on the iPod, next to the database it describes.
@@ -81,6 +88,7 @@ public struct Interruption: Sendable, Codable, Hashable {
     public var done: Int, total: Int
     /// Half-copied files that are, or were, lying around.
     public var leftovers: [String]
+    public init(started: Date, done: Int, total: Int, leftovers: [String]) { self.started = started; self.done = done; self.total = total; self.leftovers = leftovers }
 }
 
 /// A track on the iPod.
@@ -90,6 +98,10 @@ public struct PodTrack: Sendable, Codable, Hashable, Identifiable {
     public var path: String, size: Int
     /// Nil for music that jacket didn't put there.
     public var record: RecordEntry?
+    public init(persistentID: UInt64, title: String, artist: String, album: String, albumArtist: String, path: String, size: Int, record: RecordEntry?) {
+        self.persistentID = persistentID; self.title = title; self.artist = artist; self.album = album; self.albumArtist = albumArtist
+        self.path = path; self.size = size; self.record = record
+    }
     public var id: UInt64 { persistentID }
 }
 
@@ -98,6 +110,7 @@ public struct PodState: Sendable, Codable, Hashable {
     public var guid: FireWireGUID?
     public var name: String
     public var modelName: String
+    public var isBlack: Bool?
     public var capacity: Int64, freeSpace: Int64
     public var tracks: [PodTrack]
     public var libraryRoot: String?
@@ -109,6 +122,12 @@ public struct PodState: Sendable, Codable, Hashable {
 
     public var jacketTracks: [PodTrack] { tracks.filter { $0.record != nil } }
     public var otherTracks: [PodTrack] { tracks.filter { $0.record == nil } }
+
+    public init(guid: FireWireGUID?, name: String, modelName: String, capacity: Int64, freeSpace: Int64, tracks: [PodTrack], libraryRoot: String? = nil,
+                lastSync: Date? = nil, interruption: Interruption? = nil, databaseHash: String = "", readAt: Date = .now) {
+        self.guid = guid; self.name = name; self.modelName = modelName; self.capacity = capacity; self.freeSpace = freeSpace; self.tracks = tracks
+        self.libraryRoot = libraryRoot; self.lastSync = lastSync; self.interruption = interruption; self.databaseHash = databaseHash; self.readAt = readAt
+    }
 
     /// Reads an iPod's database and jacket's record. Changes nothing and needs no permission to write.
     public init(reading pod: Pod) throws {
@@ -122,6 +141,7 @@ public struct PodState: Sendable, Codable, Hashable {
         guid = pod.guid
         name = database.deviceName.isEmpty ? pod.volumeName : database.deviceName
         modelName = pod.modelName
+        isBlack = pod.isBlack
         capacity = pod.capacity
         freeSpace = pod.currentFreeSpace()
         tracks = database.tracks.map { t in
@@ -187,6 +207,8 @@ public struct PodStateStore: Sendable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try JSONEncoder().encode(state).write(to: folder.appending(path: "\(guid).json"), options: .atomic)
     }
+
+    public func forget(_ guid: FireWireGUID) { try? FileManager.default.removeItem(at: folder.appending(path: "\(guid).json")) }
 
     /// Most recently seen first. Files that can't be read are left out.
     public func all() -> [PodState] {

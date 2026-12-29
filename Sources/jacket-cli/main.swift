@@ -28,7 +28,11 @@ tracks jacket put there earlier and that aren't selected are removed. Music from
   --no-artwork           leave out covers
   --no-read-back         don't read copied files back from the iPod
   --home <folder>        where backups, work files and the library cache go
-  --ignore-music-app     sync a connected iPod although Music may sync it by itself
+"""
+
+let finderHint = """
+Make sure the Finder doesn't sync this iPod as well: select it in the Finder's sidebar, open General, and see that
+"Automatically sync when this iPod is connected" isn't ticked. An iPod that was never set up in the Finder doesn't sync by itself.
 """
 
 struct Failure: Error { let text: String }
@@ -48,7 +52,7 @@ struct Arguments {
                 guard i < list.endIndex else { throw fail("\(a) needs a value") }
                 if a == "--only" { only.append(list[i]) } else { options[a] = list[i] }
                 i += 1
-            case "--everything", "--start-fresh", "--no-artwork", "--no-read-back", "--ignore-music-app": flags.insert(a)
+            case "--everything", "--start-fresh", "--no-artwork", "--no-read-back": flags.insert(a)
             default:
                 guard !a.hasPrefix("-") else { throw fail("unknown option \(a)") }
                 values.append(a)
@@ -148,9 +152,9 @@ func main() async throws {
         switch PodMonitor.current() {
         case .none: print("No iPod is connected.")
         case .attachedWithoutDisk(let usb): print("An iPod is attached, but its disk isn't mounted. \(usb)")
-        case .connected(let pod): showBasics(pod); print("  volume        \(pod.layout.volume.path)")
+        case .blank(let pod): showBasics(pod); print("  volume        \(pod.layout.volume.path)\nThe disk has no iPod folders. Set it up with: jacket-cli initialize")
+        case .connected(let pod): showBasics(pod); print("  volume        \(pod.layout.volume.path)\n\(finderHint)")
         }
-        print("Music syncs iPods by itself: \(MusicApp.preventsAutomaticSync ? "switched off" : "possible")")
 
     case "inspect":
         let pod = try args.pod()
@@ -200,9 +204,7 @@ func main() async throws {
 
     case "sync":
         let pod = try args.pod()
-        if pod.usb != nil, !MusicApp.preventsAutomaticSync, !args.flags.contains("--ignore-music-app") {
-            throw fail("Music may sync this iPod at the same time. Switch on \"Prevent iPods, iPhones and iPads from syncing automatically\" in Music's settings under Devices, or use --ignore-music-app.")
-        }
+        if pod.usb != nil { warn(finderHint) }
         let access = try WriteAccess.checking(pod), library = try await scan(args), plan = try makePlan(args, library, PodState(reading: pod))
         var options = SyncOptions(backups: args.backups, workFolder: args.home.appending(path: "Work", directoryHint: .isDirectory))
         options.writesArtwork = !args.flags.contains("--no-artwork")

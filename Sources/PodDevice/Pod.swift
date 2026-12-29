@@ -44,6 +44,8 @@ public struct Pod: Sendable, Hashable, Identifiable {
     public let isReadOnly: Bool
     public let capacity: Int64
     public let freeSpace: Int64
+    /// The disk has no `iPod_Control` folder, as after erasing or restoring. ``WriteAccess/initializing(_:named:)`` can make it.
+    public let isBlank: Bool
 
     public var id: String { guid?.description ?? layout.volume.path }
 
@@ -58,18 +60,36 @@ public struct Pod: Sendable, Hashable, Identifiable {
         }
     }
 
-    /// Looks at one volume or folder. Nil if there's no `iPod_Control` in it. Changes nothing.
-    public init?(at volume: URL) {
+    /// Whether it's the black or the silver one. Nil if the order number isn't known.
+    public var isBlack: Bool? {
+        switch modelNumber { case "C297", "B565", "B147", "B150": true; case "C293", "B562", "B029", "B145": false; default: nil }
+    }
+
+    /// Looks at one volume or folder. Without an `iPod_Control` folder it's only accepted if the USB device says it's an iPod classic.
+    /// Changes nothing.
+    public init?(at volume: URL) { self.init(at: volume, usb: USBIdentity.behind(bsdName:)) }
+
+    /// `usb` finds the device a disk hangs on.
+    init?(at volume: URL, usb identify: (String) -> USBIdentity?) {
         let volume = volume.standardizedFileURL
         layout = PodLayout(volume: volume)
-        var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: layout.control.path, isDirectory: &isFolder), isFolder.boolValue else { return nil }
         var fs = statfs()
         guard statfs(volume.path, &fs) == 0 else { return nil }
         func text<T>(_ field: T) -> String { withUnsafeBytes(of: field) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) } }
         let mountPoint = text(fs.f_mntonname), source = text(fs.f_mntfromname)
         let isWholeVolume = URL(filePath: mountPoint).standardizedFileURL.path == volume.path || mountPoint == volume.resolvingSymlinksInPath().path
-        usb = isWholeVolume && source.hasPrefix("/dev/") ? USBIdentity.behind(bsdName: String(source.dropFirst(5))) : nil
+        usb = isWholeVolume && source.hasPrefix("/dev/") ? identify(String(source.dropFirst(5))) : nil
+        var isFolder: ObjCBool = false
+        let hasControl = FileManager.default.fileExists(atPath: layout.control.path, isDirectory: &isFolder)
+        if hasControl {
+            guard isFolder.boolValue else { return nil }
+            isBlank = false
+        } else {
+            // A disk that jacket isn't allowed to read must not pass for an empty one, so its root has to be listed.
+            guard usb?.isClassic == true, let names = try? FileManager.default.contentsOfDirectory(atPath: volume.path),
+                  !names.contains(where: { $0.lowercased() == "ipod_control" }) else { return nil }
+            isBlank = true
+        }
         filesystem = switch text(fs.f_fstypename) { case "hfs": .hfsPlus; case "msdos": .fat32; default: .other }
         isReadOnly = fs.f_flags & UInt32(MNT_RDONLY) != 0
         capacity = Int64(fs.f_blocks) * Int64(fs.f_bsize)

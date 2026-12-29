@@ -1,6 +1,12 @@
-# jacket: interface design
+---
+title: The interface
+icon: mdi:palette
+order: 6
+createTime: 2026/12/28 22:31:21
+permalink: /understanding/interface/
+---
 
-Status: proposal. A Mac app in Swift and SwiftUI for macOS 26. It reads the library sleeve keeps (FLAC, MP3, Opus, AAC, ALAC) and puts a chosen part of it on an iPod classic, converting as it copies: FLAC to Apple Lossless, Opus to AAC, MP3 and AAC as they are. A picture of the window states is in [prototype/index.html](prototype/index.html). It's a mock drawn in HTML; the app uses system controls.
+Status: proposal. A Mac app in Swift and SwiftUI for macOS 26. It reads the library sleeve keeps (FLAC, MP3, Opus, AAC, ALAC) and puts a chosen part of it on an iPod classic, converting as it copies: FLAC to Apple Lossless, Opus to AAC, MP3 and AAC as they are. A picture of the window states is in `docs/ui/prototype/index.html`. It's a mock drawn in HTML; the app uses system controls.
 
 This document assumes the app writes to the iPod itself. The fallback, in which it fills a folder that Finder syncs, is described [at the end](#fallback-a-folder-for-finder) and changes little.
 
@@ -29,7 +35,7 @@ Tick an album and the orange segment grows before anything is copied. Tick too m
 
 Transmit's sync sheet has a "Simulate" button for a dry run; here the dry run is simply the screen you're looking at.
 
-Orange means "this will change at the next sync" and nothing else. It's the app's accent colour (asset `AccentColor`: `#D94F00` light, `#FF8A47` dark), so the Sync button, the Changes badge and the plus and minus marks share it.
+Orange means "this will change at the next sync" and nothing else. It's the app's accent colour (`#C24600` light, `#FF8A47` dark, stronger with Increase Contrast), so the Sync button, the Changes badge and the plus and minus marks share it.
 
 ## Principles
 
@@ -50,7 +56,7 @@ Orange means "this will change at the next sync" and nothing else. It's the app'
 | Apple, [iPod classic technical specifications](https://support.apple.com/en-ca/112601) | Plays AAC, MP3, Apple Lossless, AIFF, WAV. "Actual formatted capacity less" than 160 GB | Conversion table below. Capacity is read from the device, never assumed |
 | Panic, [Transmit synchronize](https://help.panic.com/transmit/transmit5/synchronize/) | "Simulate" runs a dry run and lists what would be transferred or deleted | Idea 2 |
 | Apple HIG, [Materials](https://developer.apple.com/design/human-interface-guidelines/materials), [Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars), [Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars) | No Liquid Glass in the content layer; nothing critical at the bottom of a sidebar; one prominent action at the trailing edge | Device state is in the window subtitle, not the sidebar foot. Sync is the one prominent button |
-| Apple HIG, [Alerts](https://developer.apple.com/design/human-interface-guidelines/alerts) | No alerts for common, undoable actions; buttons name the action; Cancel is never the default for a destructive choice someone asked for | Three alerts in the whole app, listed below |
+| Apple HIG, [Alerts](https://developer.apple.com/design/human-interface-guidelines/alerts) | No alerts for common, undoable actions; buttons name the action; Cancel is never the default for a destructive choice someone asked for | Two alerts in the whole app, listed below |
 | Apple HIG, [Progress indicators](https://developer.apple.com/design/human-interface-guidelines/progress-indicators) | Prefer determinate progress; offer a way to stop | Track count, time left, "Stop after this track" |
 | Swinsian [FAQ](https://swinsian.com/support/faq) | Supports classic iPods by copying to the device and keeps the Mac awake while it does | jacket holds a sleep assertion during sync and says "Your Mac stays awake until this is done" |
 | digitaldjtips, [packing for a gig](https://www.digitaldjtips.com/rock-the-dancefloor/how-to-pack-the-perfect-dj-set/) | You pack a selection for one gig, in preference to the whole collection | "Stays home" |
@@ -64,7 +70,6 @@ Apple's developer pages for HIG and SwiftUI were read from their JSON; the API n
 | A wizard: choose, review, sync | Three screens for what one window shows at once |
 | Drag albums onto an iPod icon | Dragging 190 albums is work; ticks are a state you can read |
 | Capacity bar by format (FLAC, MP3) | True but useless. "What will change" is the question before a sync |
-| A drawing of the iPod with a live screen | Charming for a day. One small outline in the "not connected" state is enough |
 | A custom dark skin with glass panels everywhere | The HIG says glass is for controls. A skinned window stops feeling like a Mac app |
 | Smart playlists and rules ("everything rated 4 or more") | The library has no ratings. Ticks per artist, album and edition cover the need |
 | A modal progress sheet during sync | It would hide the list that explains what's going on |
@@ -105,7 +110,7 @@ The Library rows filter the Selection table (by artist outline, flat album list,
 
 ### Toolbar
 
-Leading: the sidebar toggle (system). Centre: nothing. Trailing, in order: search field (`.searchable`, placement `.toolbar`, prompt "Search artists and albums"), `ToolbarSpacer(.fixed)`, Eject (`eject`, label "Eject"), Sync (`.buttonStyle(.glassProminent)`, symbol `arrow.triangle.2.circlepath`, label "Sync 14 changes"), `ToolbarSpacer(.fixed)`, inspector toggle (`sidebar.trailing`).
+Leading: the sidebar toggle (system). Centre: nothing. The search field sits at the top of the sidebar, so it never competes with the buttons. Trailing, in order: grid or list (Albums only), Show Only Changes, Eject (`eject`, label "Eject"), Sync (`.buttonStyle(.glassProminent)`, symbol `arrow.triangle.2.circlepath`, label "Sync: 60 new, 12 removed"), `ToolbarSpacer(.fixed)`, inspector toggle (`sidebar.trailing`).
 
 No custom toolbar background. The table scrolls under the toolbar with the system scroll edge effect.
 
@@ -113,7 +118,7 @@ The Sync button's label is its state:
 
 | State | Label | Enabled |
 |---|---|---|
-| Changes waiting | "Sync 14 changes" | yes |
+| Changes waiting | "Sync: 60 new, 12 removed"; "Sync: 12 updated" if nothing else happens | yes |
 | Nothing to do | "Up to date" | no |
 | Syncing | "Stop after this track" (plain glass style, not prominent) | yes |
 | Stopping | "Stopping…" | no |
@@ -129,7 +134,8 @@ The Sync button's label is its state:
 | | Rescan Library | ⌘R |
 | Edit | Undo Tick Changes / Redo | ⌘Z / ⇧⌘Z |
 | | Tick All, Untick All | ⌘A then Space; menu items without shortcuts |
-| View | Selection, Changes, Past Syncs | ⌘1, ⌘2, ⌘3 |
+| View | iPod, Selection, Changes, Past Syncs, Albums | ⌘1 to ⌘5 |
+| | Show Only Changes | ⌥⌘C |
 | | Show Inspector | ⌥⌘I |
 | | Show Only Ticked | ⌥⌘T |
 | iPod | Sync Now | ⌥⌘S |
@@ -358,7 +364,7 @@ If the iPod is connected but disk use is off: "**This iPod is connected but jack
 
 ### An iPod jacket hasn't seen before
 
-An alert on connection. The safe choice is the default.
+The iPod page asks, not an alert. See [the iPod page](#the-ipod-page) for its final form; the first draft was:
 
 > **This iPod has music jacket didn't put there**
 > Ines's iPod holds 1,204 songs from another library. jacket can add your selection next to them, or leave the iPod alone.
@@ -396,11 +402,10 @@ Errors sit as a note above the list in the view they concern, with a yellow `exc
 
 ### Alerts, the full list
 
-1. An iPod jacket hasn't seen before (above).
-2. Erase iPod (above).
-3. Quit during a sync: "**A sync is running.** jacket will finish the current track, then quit. The rest waits for next time." [Finish track and quit] (default) [Keep syncing].
+1. Erase iPod (above).
+2. Quit during a sync: "**A sync is running.** jacket will finish the current track, then quit. The rest waits for next time." [Finish track and quit] (default) [Keep syncing].
 
-Forget This iPod… uses the same pattern as 2 with "Forget" as the action: "jacket forgets what it put on Marlow's iPod. The music on the iPod stays."
+Forget This iPod… uses the same pattern as 1 with "Forget" as the action: "jacket forgets what it put on Marlow's iPod. The music on the iPod stays."
 
 ### Settings
 
@@ -443,8 +448,8 @@ First run adds one step after the scan: "**Tell the Music app about the folder, 
 ## Visual notes
 
 - Type: system (SF Pro), standard text styles. Numbers in tables use `.monospacedDigit()`. No custom font; the kinship with sleeve is in the words, the orange and the count, not the typeface.
-- Colour: system label and fill colours throughout. The accent is the one custom colour. Checked against the window background: `#D94F00` on white is 4.1 to 1 (used for symbols and the button fill, with white-on-accent avoided: the prominent button's label is the system's choice), `#FF8A47` on `#1E2023` is 7.0 to 1.
-- Covers: 20 pt in table rows only at the album level, 160 pt in the inspector. No cover grid.
+- Colour: system label and fill colours throughout. The accent is the one custom colour. Checked against the window background: the Sync button's label, measured in the running app, has at least 5.0 to 1 in light mode (white on orange) and 8.4 to 1 in dark mode (black on orange), with and without Increase Contrast.
+- Covers: 24 pt in table rows, 40 pt in Changes and Past Syncs, 200 pt in the inspector, and a grid of them under Albums.
 - App icon: a record jacket seen from the front with its sleeve half pulled out, the record inside in orange.
 
 ## Questions for the product
@@ -456,3 +461,34 @@ First run adds one step after the scan: "**Tell the Music app about the folder, 
 5. **Play counts and ratings** made on the iPod are ignored. Say so in the README; some people expect them back.
 6. **The library lives on a NAS.** A first sync reads 65 GB over the network. Time estimates need the real throughput, and the "library folder missing" state will be common on a laptop.
 7. **The name** is decided: jacket. A playlist cover app of the same name exists, which matters only if this one is ever distributed.
+
+## The iPod page
+
+The first page, and the one the window opens on. It answers three questions without a click: which iPod is this, what happens next, and which button does it.
+
+- The iPod is drawn in code, silver or black by model, and its little screen is live: free space, "84 changes", the cover and progress while syncing, a tick at the end. An earlier version of this document rejected such a drawing as charming for a day. It earns its place because it carries the state.
+- Without an iPod, a cable waits below the drawing. The page moves on by itself when one is plugged in.
+- An iPod with music from elsewhere gets a page, not an alert. It says what's on it and offers to keep it, leave it alone or erase it, in that order. It also says that nothing happens before Sync and that the database is backed up first. Erasing asks once more.
+- An iPod without a database, one that can't be read and one without disk use each say so here, with the one thing to do about it.
+- After a sync, Eject is the big button.
+
+Orange is for what a sync changes, so secondary buttons are neutral.
+
+## Pictures and the launch check
+
+`jacket --demo <scene>` runs on invented music and an invented iPod; `jacket --scenes` lists the scenes. `scripts/launch-check.sh [jacket.app]` opens all of them in light and dark, with every page and the settings, outside the screen and without taking the focus. It fails if one crashes, hangs or shows no window.
+
+Debug builds take the pictures in `docs/.vuepress/public/images`: `jacket --demo changes --page pod --size 1120x700 --capture ipod-light.png --appearance light -AppleLocale en_US`.
+
+## Where the app differs
+
+- Artists show "FLAC" or "Apple Lossless" when all their music is the same, otherwise "Mixed" with the numbers in a help tag.
+- Rows that a sync changes have a light tint and the mark stands next to the name, so there's no column for it. Artists show the marks of everything below them.
+- Columns leave in order when the window gets narrow: first "In the library", then "Tracks".
+- The folder-for-Finder fallback isn't built. It's only needed if writing to the iPod turns out to be impossible.
+- There's no setting for rescanning when the app opens. It always lists the folder, and unchanged files come from a cache.
+- Singles can be opened to tick single tracks.
+- An iPod without a music database gets a "Set up this iPod" button.
+- jacket can't read whether the Finder syncs an iPod by itself. It asks once per iPod, and Sync waits for "It's Off".
+- Half-copied files from an interrupted sync are removed at the start of the next sync, not when the iPod is plugged in.
+- The accent colour is made in code instead of an asset catalogue, so the app has no resource bundle.

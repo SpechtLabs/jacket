@@ -1,0 +1,152 @@
+import Foundation
+import Library
+import PodDB
+import PodDevice
+import PodSync
+
+/// Why an iPod can be looked at but not written to.
+public enum PodProblem: Sendable, Equatable {
+    /// No music database, as after a restore. jacket can make one if asked.
+    case needsSetup
+    /// The disk is empty: not even the iPod's folders are there, as after erasing. jacket can make them too.
+    case blank
+    case unreadable
+    /// The gate said no; the text says why.
+    case refused(String)
+}
+
+/// An iPod whose disk is mounted.
+public struct ConnectedPod: Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var volume: URL
+    /// Nil if there's no readable database.
+    public var state: PodState?
+    public var problem: PodProblem?
+    /// A real iPod, which the Finder may be set to sync by itself. jacket can't read that setting.
+    public var finderMaySync = false
+    public init(id: String, name: String, volume: URL, state: PodState?, problem: PodProblem? = nil, finderMaySync: Bool = false) {
+        self.id = id; self.name = name; self.volume = volume; self.state = state; self.problem = problem; self.finderMaySync = finderMaySync
+    }
+}
+
+public enum Device: Sendable, Equatable {
+    case none
+    /// On the cable, but its disk can't be seen.
+    case withoutDisk
+    case pod(ConnectedPod)
+}
+
+/// Everything the app does to the world outside its window. The real one works on iPods; the demo makes everything up.
+public protocol Backend: Sendable {
+    /// Whether the app runs on invented data.
+    var isDemo: Bool { get }
+    func devices() -> AsyncStream<Device>
+    /// Looks at the connected iPod again.
+    func currentDevice() async -> Device
+    func scan(_ root: URL, progress: @escaping @Sendable (Int, Int) -> Void) async throws -> Library
+    func cover(of track: LibraryTrack, in library: Library) async -> Data?
+    func sync(_ plan: SyncPlan, library: Library, pod: ConnectedPod, control: SyncControl, onEvent: @escaping @Sendable (SyncEvent) -> Void) async throws -> SyncReport
+    func setUp(_ pod: ConnectedPod, name: String) async throws
+    func forget(_ pod: ConnectedPod) async throws
+    func eject(_ pod: ConnectedPod) async throws
+}
+
+/// The real thing. Every write goes through ``WriteAccess`` and after a backup.
+public struct LiveBackend: Backend {
+    public let isDemo = false
+    private let home: URL
+    /// For tests: a folder that plays the iPod. Real iPods aren't looked for then.
+    private let onlyVolume: URL?
+
+    public init(home: URL, onlyVolume: URL? = nil) { self.home = home; self.onlyVolume = onlyVolume }
+
+    private var backups: BackupStore { BackupStore(folder: home.appending(path: "Backups", directoryHint: .isDirectory)) }
+    private var engine: SyncEngine { SyncEngine(options: SyncOptions(backups: backups, workFolder: home.appending(path: "Work", directoryHint: .isDirectory))) }
+
+    /// Blocking work off Swift's shared threads.
+    private static func blocking<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { c in DispatchQueue.global(qos: .userInitiated).async { c.resume(with: Result(catching: work)) } }
+    }
+
+    public func devices() -> AsyncStream<Device> {
+        if let onlyVolume {
+            return AsyncStream { c in c.yield(Pod(at: onlyVolume).map(Self.look) ?? .none); c.finish() }
+        }
+        let connections = PodMonitor.changes()
+        return AsyncStream { c in
+            let task = Task.detached {
+                for await connection in connections { c.yield((try? await Self.blocking { Self.device(connection) }) ?? .none) }
+                c.finish()
+            }
+            c.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    public func currentDevice() async -> Device {
+        (try? await Self.blocking { onlyVolume.map { Pod(at: $0).map(Self.look) ?? .none } ?? Self.device(PodMonitor.current()) }) ?? .none
+    }
+
+    static func device(_ connection: PodConnection) -> Device {
+        switch connection {
+        case .none: .none
+        case .attachedWithoutDisk: .withoutDisk
+        case .connected(let pod), .blank(let pod): look(pod)
+        }
+    }
+
+    /// Tries the gate and reads the iPod.
+    private static func look(_ pod: Pod) -> Device {
+        var out = ConnectedPod(id: pod.id, name: pod.volumeName, volume: pod.layout.volume, state: nil, finderMaySync: pod.usb != nil)
+        // The gate comes first: it may finish a replacement of the database that a power cut stopped.
+        var refusal: (any Error)?
+        do { _ = try WriteAccess.checking(pod) } catch { refusal = error }
+        if FileManager.default.fileExists(atPath: pod.layout.database.path) {
+            out.state = try? PodState(reading: pod)
+            out.name = out.state?.name ?? out.name
+        }
+        switch refusal {
+        case nil: if out.state == nil { out.problem = .unreadable }
+        case GateError.noDatabase?: out.problem = pod.isBlank ? .blank : .needsSetup
+        case GateError.unreadableDatabase?: out.problem = .unreadable
+        case let error?: out.problem = out.state == nil ? .unreadable : .refused(Wording.gate(error))
+        }
+        return .pod(out)
+    }
+
+    /// The iPod at the same place, if it's still the same one.
+    private func pod(_ expected: ConnectedPod) throws -> Pod {
+        guard let pod = Pod(at: expected.volume), pod.id == expected.id else { throw GateError.changedSinceCheck }
+        return pod
+    }
+
+    public func scan(_ root: URL, progress: @escaping @Sendable (Int, Int) -> Void) async throws -> Library {
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        return try await LibraryScanner(root: root, cache: home.appending(path: "library.json")).scan(progress: progress)
+    }
+
+    public func cover(of track: LibraryTrack, in library: Library) async -> Data? {
+        (try? await Self.blocking { try library.coverData(for: track) }) ?? nil
+    }
+
+    public func sync(_ plan: SyncPlan, library: Library, pod expected: ConnectedPod, control: SyncControl, onEvent: @escaping @Sendable (SyncEvent) -> Void) async throws -> SyncReport {
+        let access = try await Self.blocking { try WriteAccess.checking(pod(expected)) }
+        return try await engine.run(plan, library: library, access: access, control: control, onEvent: onEvent)
+    }
+
+    public func setUp(_ expected: ConnectedPod, name: String) async throws {
+        let backups = backups
+        try await Self.blocking {
+            let pod = try pod(expected)
+            _ = try backups.create(of: pod)
+            _ = try WriteAccess.initializing(pod, named: name)
+        }
+    }
+
+    public func forget(_ expected: ConnectedPod) async throws {
+        let access = try await Self.blocking { try WriteAccess.checking(pod(expected)) }
+        try await engine.forget(access)
+    }
+
+    public func eject(_ expected: ConnectedPod) async throws { try await pod(expected).eject() }
+}

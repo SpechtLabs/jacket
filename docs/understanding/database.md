@@ -1,0 +1,25 @@
+---
+title: The iPod's database
+icon: mdi:database
+order: 2
+createTime: 2026/12/29 00:30:00
+permalink: /understanding/database/
+---
+
+Copying songs to an iPod isn't enough. It never looks at the files; it reads one database, `iTunesDB`, which holds each song's title, length, format and place on the disk. Covers have a second one with thumbnails in the exact pixel formats of the screen.
+
+## The signature
+
+From 2007 on, Apple protected that database with a checksum. It's calculated from the content and the iPod's own serial number, its FireWire GUID. If it's wrong, the iPod says it has no music.
+
+People worked out the calculation long ago. jacket follows the steps from [libgpod](https://sourceforge.net/projects/gtkpod/), the library behind many Linux players, and writes the code anew in Swift.
+
+## Why not simply use libgpod?
+
+It's written in C, depends on GLib, and nobody has maintained it for years. jacket uses it as a referee instead: the tests let libgpod read what jacket wrote and the other way round, and compare about 45 fields per song, the playlists and the pixels of the covers.
+
+## What jacket keeps
+
+The database holds more than jacket needs: play counts, ratings, playlists, smart playlists. Whatever jacket doesn't change is written back as it was. While the iPod was away from the Mac it collected plays, skips, ratings and On-The-Go playlists in separate files. jacket merges them into the database, since they'd be lost otherwise.
+
+Those numbers stay on the iPod. jacket doesn't write them into your library, because it never writes there.

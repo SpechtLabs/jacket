@@ -28,6 +28,10 @@ public struct Library: Sendable {
     /// How many files had to be opened; the rest came from the cache.
     public let filesRead: Int
 
+    public init(root: URL, tracks: [LibraryTrack], problems: [LibraryError] = [], filesRead: Int = 0) {
+        self.root = root; self.tracks = tracks; self.problems = problems; self.filesRead = filesRead
+    }
+
     public func url(of track: LibraryTrack) -> URL { root.appending(path: track.path) }
 
     /// The picture for a track. Reads the file; nil if there is none any more.

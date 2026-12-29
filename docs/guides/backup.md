@@ -1,0 +1,36 @@
+---
+title: Back up and restore
+icon: mdi:backup-restore
+order: 4
+createTime: 2026/12/29 00:30:00
+permalink: /guides/backup/
+---
+
+Before every sync, jacket copies the iPod's databases to the Mac and checks the copy. If that fails, it doesn't sync.
+
+The databases are the list of songs, playlists, ratings and covers. They're small, and without them the iPod shows no music even though the files are there.
+
+## Where the backups are
+
+In `~/Library/Application Support/jacket/Backups`, in a folder per iPod. jacket keeps the ten newest and always the very first one, from before it touched the iPod.
+
+## Go back to one
+
+This needs the [command-line tool](command-line.md):
+
+```shell
+jacket-cli backups /Volumes/IPOD
+jacket-cli restore /Volumes/IPOD <backup>
+```
+
+It puts the databases back and lists the songs they mention that aren't on the iPod any more. It can't bring those files back. Sync afterwards to fill the gaps.
+
+## Save the songs too
+
+If the iPod holds music that you don't have anywhere else, copy the whole disk:
+
+```shell
+jacket-cli backup /Volumes/IPOD --everything
+```
+
+That needs as much room on the Mac as there's music on the iPod, and an hour or more.

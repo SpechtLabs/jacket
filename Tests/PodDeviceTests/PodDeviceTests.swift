@@ -14,6 +14,29 @@ import TestSupport
         #expect(pod.capacity > 0); #expect(pod.freeSpace > 0)
     }
 
+    /// A whole volume without `iPod_Control`, on a USB device with the given product number.
+    @Test func aBlankDiskIsAPodOnlyIfTheDeviceIsAClassic() throws {
+        let image = try DiskImage(.hfsPlusJournaled)
+        func look(_ product: Int) -> Pod? { Pod(at: image.volume) { _ in USBIdentity(vendorID: USBIdentity.apple, productID: product, serialNumber: Sample.guid.description) } }
+        #expect(Pod(at: image.volume) == nil && look(0x1260) == nil)
+        let pod = try #require(look(USBIdentity.classicProduct))
+        #expect(pod.isBlank && pod.guid == Sample.guid && PodConnection(pod) == .blank(pod))
+        // Setting up makes the folders; afterwards it's an ordinary iPod.
+        let store = BackupStore(folder: Scratch().folder("backups"))
+        #expect(try store.create(of: pod).files.isEmpty)
+        #expect(throws: GateError.noDatabase) { try WriteAccess.checking(pod) }
+        _ = try WriteAccess.initializing(pod, named: "Fresh")
+        let after = try #require(look(USBIdentity.classicProduct))
+        #expect(!after.isBlank && PodConnection(after) == .connected(after))
+    }
+    @Test func aDiskThatCantBeReadIsNotBlank() throws {
+        let image = try DiskImage(.hfsPlusJournaled)
+        try FakePod.make(at: image.volume)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: image.volume.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: image.volume.path) }
+        #expect(Pod(at: image.volume) { _ in USBIdentity(vendorID: USBIdentity.apple, productID: USBIdentity.classicProduct, serialNumber: Sample.guid.description) } == nil)
+    }
+
     @Test func prefersTheExtendedFile() throws {
         let s = Scratch()
         try FakePod.make(at: s.url)
@@ -96,6 +119,21 @@ import TestSupport
         #expect(throws: GateError.noDatabase) { try WriteAccess.checking(pod) }
         // Music files without a database: still not empty.
         #expect(throws: GateError.notEmpty) { try WriteAccess.initializing(pod, named: "x") }
+    }
+
+    /// The power went between removing the old name and giving the new one.
+    @Test func finishesAnInterruptedReplacement() throws {
+        let s = Scratch()
+        let pod = try FakePod.make(at: s.url)
+        let database = pod.layout.database, waiting = database.appendingPathExtension("jacket-tmp")
+        let good = try Data(contentsOf: database)
+        try FileManager.default.removeItem(at: database)
+        try good.prefix(good.count - 9).write(to: waiting)
+        #expect(throws: GateError.noDatabase) { try WriteAccess.checking(pod) }
+        try good.write(to: waiting)
+        #expect(try WriteAccess.checking(pod).databaseHash == DurableFiles.sha256([UInt8](good)))
+        #expect(try Data(contentsOf: database) == good)
+        #expect(!FileManager.default.fileExists(atPath: waiting.path))
     }
 
     @Test func setsUpAnEmptyIPodOnRequest() throws {

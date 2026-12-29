@@ -46,7 +46,11 @@ final class AudioReader {
         do {
             try check(status, "read format")
             guard f.mChannelsPerFrame <= 2 else { throw ConversionError.unsupportedChannels(Int(f.mChannelsPerFrame)) }
-            try check(ExtAudioFileSetProperty(ref, kExtAudioFileProperty_ClientDataFormat, size, &client), "set decoding format")
+            let set = ExtAudioFileSetProperty(ref, kExtAudioFileProperty_ClientDataFormat, size, &client)
+            // From macOS 27 on this already decodes the first packets, and says "wrong parameter" if they're damaged.
+            // The parameter itself is plain PCM in the file's own channels, which every decoder delivers.
+            if set == kAudio_ParamError, f.mChannelsPerFrame > 0, f.mSampleRate > 0 { throw ConversionError.damagedSource(seconds: nil) }
+            try check(set, "set decoding format")
         } catch { ExtAudioFileDispose(ref); throw error }
     }
     deinit { ExtAudioFileDispose(file) }
