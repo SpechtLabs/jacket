@@ -12,7 +12,7 @@ public struct CapacityModel: Sendable, Equatable {
         public var id: Kind { kind }
     }
     public var segments: [Segment] = []
-    public var legend: [(kind: Kind, size: String, words: String)] = []
+    public var legend: [(kind: Kind, size: String, words: String, short: String)] = []
     public var trailing = ""
     public var isOver = false
     /// "As of the last sync, 3 days ago", while the iPod is away.
@@ -44,7 +44,10 @@ public struct CapacityModel: Sendable, Equatable {
         for i in segments.indices { segments[i].share /= max(sum, 0.000_001) }
 
         let words: [(Kind, Int64, String)] = [(.stays, space.staying, pending ? "stays" : "from jacket"), (.adding, space.adding, "will be added"), (.removing, space.removing, "will be removed"), (.other, other, "not from jacket")]
-        legend = words.filter { $0.1 > 0 }.map { ($0.0, Wording.size($0.1), $0.2) }
+        legend = words.filter { $0.1 > 0 }.map { kind, bytes, long in
+            let short = switch kind { case .stays: pending ? "stays" : "jacket"; case .adding: "new"; case .removing: "removed"; default: "other" }
+            return (kind, Wording.size(bytes), long, short)
+        }
         isOver = space.isTooMuch
         let size = Wording.capacity(state.capacity)
         trailing = isOver ? "\(Wording.size(over)) too much. Untick something to sync." : pending ? "After the next sync: \(Wording.size(free)) free of \(size)" : "\(Wording.size(free)) free of \(size)"

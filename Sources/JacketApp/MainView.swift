@@ -57,29 +57,42 @@ struct Panel<Controls: View>: View {
 private struct MainSplit: View {
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
+    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var width = 0.0
+    /// Sidebar, list and inspector don't fit next to each other, so the sidebar steps aside while the inspector is open.
+    private var isCrowded: Bool { width > 0 && width < 1040 && window.showsInspector && model.isLibraryScreen }
 
     var body: some View {
         @Bindable var model = model
         @Bindable var window = window
-        NavigationSplitView {
-            Sidebar().navigationSplitViewColumnWidth(min: 200, ideal: 210, max: 240)
+        NavigationSplitView(columnVisibility: $columns) {
+            Sidebar().navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 240)
         } detail: {
             VStack(spacing: 0) {
                 NoteStack()
                 detail.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
                 .safeAreaBar(edge: .bottom) { BottomBar() }
-                .inspector(isPresented: $window.showsInspector) { AlbumInspector().inspectorColumnWidth(min: 240, ideal: 260, max: 320) }
+                .inspector(isPresented: showsInspector) { AlbumInspector().inspectorColumnWidth(min: 230, ideal: 260, max: 320) }
         }
+        .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
+        .onChange(of: isCrowded, initial: true) { _, crowded in withAnimation { columns = crowded ? .detailOnly : .all } }
         .navigationTitle(model.title)
         .navigationSubtitle(model.subtitle)
-        .searchable(text: $model.search, placement: .toolbar, prompt: "Search artists and albums")
+        .searchable(text: $model.search, placement: .sidebar, prompt: "Search")
         .onChange(of: model.search) { if !model.search.isEmpty, !model.isLibraryScreen { model.show(.selection) } }
         .toolbar { toolbar }
     }
 
+    /// The inspector is about albums, so it's only there where albums are chosen.
+    private var showsInspector: Binding<Bool> {
+        Binding(get: { window.showsInspector && model.isLibraryScreen }, set: { if model.isLibraryScreen { window.showsInspector = $0 } })
+    }
+
     @ViewBuilder private var detail: some View {
         switch model.screen {
+        case .pod: PodView()
+        case .albums: if model.showsAlbumsAsGrid { AlbumGrid() } else { SelectionView() }
         case .changes: ChangesView()
         case .pastSyncs: PastSyncsView()
         default: SelectionView()
@@ -87,24 +100,43 @@ private struct MainSplit: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        let button = model.syncButton, isDone = model.connectedPod != nil && !model.isSyncing && model.changeCount == 0 && model.latest != nil
+        @Bindable var model = model
+        if model.screen == .albums {
+            ToolbarItem {
+                Picker("View", selection: $model.showsAlbumsAsGrid) {
+                    Label("Covers", systemImage: "square.grid.2x2").tag(true)
+                    Label("List", systemImage: "list.bullet").tag(false)
+                }.pickerStyle(.segmented).help("Show albums as covers or as a list")
+            }
+        }
+        if model.isLibraryScreen {
+            ToolbarItem {
+                Toggle(isOn: $model.showsOnlyChanges) { Label("Only Changes", systemImage: "line.3.horizontal.decrease") }
+                    .help(model.showsOnlyChanges ? "Show everything" : "Show only what the next sync changes").disabled(model.plan == nil && !model.showsOnlyChanges)
+            }
+        }
         ToolbarSpacer(.fixed)
         ToolbarItem {
-            if isDone { ejectButton.buttonStyle(.glassProminent) } else { ejectButton }
+            Button { model.eject() } label: { Label("Eject", systemImage: "eject") }.disabled(!model.canEject).help(model.connectedPod == nil ? "No iPod is connected" : "Eject \(model.podName)")
         }
-        ToolbarItem {
-            let sync = Button { model.pressSyncButton() } label: {
-                Label(button.title, systemImage: button.role == .stop ? "stop.circle" : button.title == "Up to date" ? "checkmark" : "arrow.triangle.2.circlepath").labelStyle(.titleAndIcon).monospacedDigit()
-            }.disabled(!button.isEnabled).help(button.help)
-            if button.role == .sync, button.isEnabled { sync.buttonStyle(.glassProminent) } else { sync }
-        }
-        ToolbarSpacer(.fixed)
-        ToolbarItem {
-            Button { window.showsInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }.help(window.showsInspector ? "Hide the inspector" : "Show the inspector")
+        // The iPod's page has its own, larger button.
+        if model.screen != .pod { syncItem }
+        if model.isLibraryScreen {
+            ToolbarSpacer(.fixed)
+            ToolbarItem {
+                Button { window.showsInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }.help(window.showsInspector ? "Hide the inspector" : "Show the inspector")
+            }
         }
     }
-    private var ejectButton: some View {
-        Button { model.eject() } label: { Label("Eject", systemImage: "eject") }.disabled(!model.canEject).help(model.connectedPod == nil ? "No iPod is connected" : "Eject \(model.podName)")
+
+    @ToolbarContentBuilder private var syncItem: some ToolbarContent {
+        let button = model.syncButton, isMain = button.role == .sync && button.isEnabled
+        let sync = Button { model.pressSyncButton() } label: {
+            Label(button.title, systemImage: button.role == .stop ? "stop.circle" : button.title == "Up to date" ? "checkmark" : "arrow.triangle.2.circlepath").labelStyle(.titleAndIcon).monospacedDigit()
+        }.disabled(!button.isEnabled).help(button.help).accessibilityLabel(button.spoken.isEmpty ? button.title : button.spoken)
+        if isMain {
+            ToolbarItem { sync.buttonStyle(ProminentStyle(isGlass: true)) }
+        } else { ToolbarItem { sync } }
     }
 }
 
@@ -112,7 +144,8 @@ private struct Sidebar: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         List(selection: Binding(get: { model.screen as Screen? }, set: { if let s = $0 { model.show(s) } })) {
-            Section(model.podName) {
+            Section {
+                Label(model.podName, systemImage: "ipod").tag(Screen.pod)
                 Label("Selection", systemImage: "checklist").tag(Screen.selection)
                 Label("Changes", systemImage: "plusminus").tag(Screen.changes).badge(model.changeCount > 0 ? Text(model.changeCount, format: .number.locale(Wording.locale)).foregroundStyle(Color.jacketAccent).bold() : nil)
                     .accessibilityLabel(model.changeCount > 0 ? "Changes, \(model.changeCount) waiting" : "Changes")
@@ -140,7 +173,7 @@ private struct NoteStack: View {
                         Image(systemName: note.style == .warning ? "exclamationmark.triangle.fill" : note.style == .success ? "checkmark.circle.fill" : "info.circle")
                             .foregroundStyle(note.style == .warning ? AnyShapeStyle(.yellow) : AnyShapeStyle(.secondary)).accessibilityLabel(note.style == .warning ? "Warning" : "Note")
                         Text("\(Text(note.title + (note.text.isEmpty ? "" : ". ")).bold())\(note.text)").frame(minWidth: 280, maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-                        ForEach(note.actions, id: \.self) { a in Button(a.label) { Actions.perform(a, model, window) }.controlSize(.small).fixedSize() }
+                        ForEach(note.actions, id: \.self) { a in Button(a.label) { Actions.perform(a, model, window) }.controlSize(.small).tint(.primary).fixedSize() }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 9)
                     .accessibilityElement(children: .contain)
@@ -158,16 +191,9 @@ private struct Alerts: ViewModifier {
         let shown = Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })
         content.alert(model.alert?.title ?? "", isPresented: shown, presenting: model.alert) { alert in
             switch alert {
-            case .unknownPod:
-                Button("Keep Its Music and Add Mine") { model.decide(use: true) }.keyboardShortcut(.defaultAction)
-                Button("Erase It and Start Fresh\u{2026}") { Task { model.askToErase() } }
-                Button("Don't Touch This iPod", role: .cancel) { model.decide(use: false) }
             case .erase:
                 Button("Erase iPod", role: .destructive) { model.decide(use: true, erase: true) }
                 Button("Cancel", role: .cancel) {}
-            case .unreadablePod:
-                Button("Don't Touch This iPod", role: .cancel) {}
-                Button("Show iPod in Finder") { Actions.showPod(model) }
             case .quitDuringSync:
                 Button("Finish Track and Quit") { model.finishTrackAndQuit() }.keyboardShortcut(.defaultAction)
                 Button("Keep Syncing", role: .cancel) {}

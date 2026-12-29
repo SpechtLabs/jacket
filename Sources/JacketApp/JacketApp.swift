@@ -13,15 +13,19 @@ struct JacketApp: App {
                 .environment(model)
                 .environment(delegate.window)
                 .tint(.jacketAccent)
+                #if DEBUG
+                .transformEnvironment(\._colorSchemeContrast) { if CommandLine.arguments.contains("--more-contrast") { $0 = .increased } }
+                #endif
                 .task {
                     model.start()
                     if let scene = Launch.shared.scene { await DemoBackend.play(scene, on: model) }
+                    if Launch.shared.isCheck { await Quiet.check(model, delegate.window) }
                     #if DEBUG
                     if let c = Launch.shared.capture { await Capture.run(c, model: model, window: delegate.window) }
                     #endif
                 }
         }
-        .defaultSize(width: 1080, height: 680)
+        .defaultSize(width: 1120, height: 720)
         .windowResizability(.contentMinSize)
         .commands { MenuCommands(model: model, window: delegate.window) }
 
@@ -36,6 +40,8 @@ struct JacketApp: App {
     let model: AppModel
     let scene: DemoScene?
     let appearance: NSAppearance?
+    /// `--check` (demo only): opens every page and quits, with 0 if all went well.
+    let isCheck: Bool
     /// `--capture file.png` (debug builds, demo only): takes a picture of the window and quits.
     let capture: URL?
 
@@ -43,14 +49,18 @@ struct JacketApp: App {
     nonisolated static func removeDemoFolder() { MainActor.assumeIsolated { if shared.model.isDemo { try? FileManager.default.removeItem(at: shared.model.home) } } }
 
     private init() {
+        // Otherwise AppKit takes a leftover argument for a document to open, and then shows no window.
+        UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
         let a = CommandLine.arguments
+        if a.contains("--scenes") { print(DemoScene.allCases.map(\.rawValue).joined(separator: "\n")); exit(0) }
         func value(_ name: String) -> String? { a.firstIndex(of: name).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
         appearance = switch value("--appearance") { case "dark": NSAppearance(named: .darkAqua); case "light": NSAppearance(named: .aqua); default: nil }
+        isCheck = a.contains("--demo") && a.contains("--check")
         capture = a.contains("--demo") ? value("--capture").map { URL(filePath: $0) } : nil
         if a.contains("--demo") {
             let scene = value("--demo").flatMap(DemoScene.init) ?? .selection
             self.scene = scene
-            model = DemoBackend.model(scene, pace: scene == .done || scene == .stopped ? .milliseconds(5) : .milliseconds(150))
+            model = DemoBackend.model(scene, pace: scene == .done || scene == .stopped ? .milliseconds(5) : .milliseconds(capture == nil ? 150 : 700))
         } else {
             scene = nil
             model = AppModel(backend: LiveBackend(home: AppModel.standardHome), preferences: Preferences(), home: AppModel.standardHome)
@@ -62,10 +72,4 @@ struct JacketApp: App {
 @MainActor @Observable final class WindowState {
     var isChoosingLibrary = false
     var showsInspector = false
-}
-
-extension Color {
-    static let jacketAccent = Color(nsColor: NSColor(name: "JacketAccent") { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(srgbRed: 1, green: 0x8A / 255, blue: 0x47 / 255, alpha: 1) : NSColor(srgbRed: 0xD9 / 255, green: 0x4F / 255, blue: 0, alpha: 1)
-    })
 }

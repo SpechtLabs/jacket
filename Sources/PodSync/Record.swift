@@ -110,6 +110,7 @@ public struct PodState: Sendable, Codable, Hashable {
     public var guid: FireWireGUID?
     public var name: String
     public var modelName: String
+    public var isBlack: Bool?
     public var capacity: Int64, freeSpace: Int64
     public var tracks: [PodTrack]
     public var libraryRoot: String?
@@ -140,6 +141,7 @@ public struct PodState: Sendable, Codable, Hashable {
         guid = pod.guid
         name = database.deviceName.isEmpty ? pod.volumeName : database.deviceName
         modelName = pod.modelName
+        isBlack = pod.isBlack
         capacity = pod.capacity
         freeSpace = pod.currentFreeSpace()
         tracks = database.tracks.map { t in
