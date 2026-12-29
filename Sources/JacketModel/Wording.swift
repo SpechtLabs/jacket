@@ -150,6 +150,18 @@ public enum Wording {
         }
     }
 
+    // MARK: Models
+
+    static func model(_ model: PodModel, _ finish: PodModel.Finish?) -> String {
+        guard model.generation != .unknown else { return model.name }
+        return model.name + ", " + (finish.map(\.colour.name) ?? "colour not known")
+    }
+    /// "Blue", or "Blue, 2015" if the generation came in several blues.
+    public static func finish(_ finish: PodModel.Finish, among all: [PodModel.Finish]) -> String {
+        let name = finish.colour.name.prefix(1).uppercased() + finish.colour.name.dropFirst(), isAlone = all.filter { $0.colour == finish.colour }.count < 2
+        return isAlone ? name : name + (finish.year.map { ", \($0)" } ?? "")
+    }
+
     // MARK: Problems
 
     static func gate(_ e: any Error) -> String {

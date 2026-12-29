@@ -110,7 +110,8 @@ public struct PodState: Sendable, Codable, Hashable {
     public var guid: FireWireGUID?
     public var name: String
     public var modelName: String
-    public var isBlack: Bool?
+    /// Which iPod it is. Nil in states saved before jacket knew that.
+    public var model: PodModel?
     public var capacity: Int64, freeSpace: Int64
     public var tracks: [PodTrack]
     public var libraryRoot: String?
@@ -124,9 +125,9 @@ public struct PodState: Sendable, Codable, Hashable {
     public var otherTracks: [PodTrack] { tracks.filter { $0.record == nil } }
 
     public init(guid: FireWireGUID?, name: String, modelName: String, capacity: Int64, freeSpace: Int64, tracks: [PodTrack], libraryRoot: String? = nil,
-                lastSync: Date? = nil, interruption: Interruption? = nil, databaseHash: String = "", readAt: Date = .now) {
+                lastSync: Date? = nil, interruption: Interruption? = nil, databaseHash: String = "", readAt: Date = .now, model: PodModel? = nil) {
         self.guid = guid; self.name = name; self.modelName = modelName; self.capacity = capacity; self.freeSpace = freeSpace; self.tracks = tracks
-        self.libraryRoot = libraryRoot; self.lastSync = lastSync; self.interruption = interruption; self.databaseHash = databaseHash; self.readAt = readAt
+        self.libraryRoot = libraryRoot; self.lastSync = lastSync; self.interruption = interruption; self.databaseHash = databaseHash; self.readAt = readAt; self.model = model
     }
 
     /// Reads an iPod's database and jacket's record. Changes nothing and needs no permission to write.
@@ -141,7 +142,7 @@ public struct PodState: Sendable, Codable, Hashable {
         guid = pod.guid
         name = database.deviceName.isEmpty ? pod.volumeName : database.deviceName
         modelName = pod.modelName
-        isBlack = pod.isBlack
+        model = pod.model
         capacity = pod.capacity
         freeSpace = pod.currentFreeSpace()
         tracks = database.tracks.map { t in
