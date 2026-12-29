@@ -592,6 +592,8 @@ public enum LibraryState: Sendable, Equatable {
             device = .none
             diagnostics.connected(nil)
             refresh()
+        } catch SyncError.alreadyRunning {
+            ejectProblem = ("The iPod can't be ejected now", Wording.gate(SyncError.alreadyRunning))
         } catch {
             ejectProblem = ("The iPod is still in use by another app", "Quit Finder windows or apps that show the iPod and try again.")
         }

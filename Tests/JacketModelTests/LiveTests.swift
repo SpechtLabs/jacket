@@ -109,6 +109,24 @@ import Testing
         #expect(m.podState?.tracks.isEmpty == true); #expect(m.note("pod") == nil)
     }
 
+    /// The app can't know that the command line is syncing, so its button is there.
+    @Test func ejectingWaitsForASyncFromTheCommandLine() async throws {
+        let s = Scratch(), image = try await Task.detached { try DiskImage(.hfsPlusJournaled) }.value
+        try FakePod.make(at: image.volume)
+        let lock = try PodLock(Sample.guid, folder: s.url.appending(path: "Work"))
+        let m = AppModel(backend: LiveBackend(home: s.url, onlyVolume: image.volume), preferences: Preferences(inMemory: ()), home: s.url)
+        m.start()
+        try #require(await wait { m.canEject })
+        m.eject()
+        try #require(await wait { m.note("eject") != nil })
+        #expect(m.note("eject")?.text.contains("is running") == true); #expect(Pod(at: image.volume) != nil)
+        lock.release()
+        m.eject()
+        try #require(await wait { m.wasEjected })
+        #expect(Pod(at: image.volume) == nil)
+        image.forget()
+    }
+
     @Test func settingUpIsRefusedWhileMusicFilesAreThere() async throws {
         let pod = try FakePod.make(at: volume)
         try FileManager.default.removeItem(at: pod.layout.database)

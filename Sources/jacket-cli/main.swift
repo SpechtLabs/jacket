@@ -349,7 +349,12 @@ func main() async throws {
         print("backup before this sync: \(report.backupID)")
         if report.ending != .complete || !report.failures.isEmpty { exit(2) }
 
-    case "eject": try await args.pod().eject(); print("Ejected.")
+    case "eject":
+        // Between two songs of a sync no file is open, so macOS wouldn't refuse.
+        let pod = try args.pod(), lock = try pod.guid.map { try PodLock($0, folder: args.work) }
+        defer { lock?.release() }
+        try await pod.eject()
+        print("Ejected.")
     default: throw fail("unknown command \(command)\n\n\(help)")
     }
 }

@@ -74,6 +74,18 @@ import TestSupport
         #expect(try cli("nonsense").status == 1); #expect(try cli("sync", volume.path, root.path, "--only", "nothing").status == 1)
     }
 
+    @Test func ejectingWaitsForASync() throws {
+        let s = Scratch(), image = try DiskImage(.hfsPlusJournaled), home = s.url.appending(path: "home"), eject = ["eject", image.volume.path, "--home", home.path]
+        try FakePod.make(at: image.volume)
+        let lock = try PodLock(Sample.guid, folder: home.appending(path: "Work"))
+        var r = try run(InterruptionTests.cli.path, eject, allowFailure: true)
+        #expect(r.status == 1); #expect(r.output.contains("A sync with this iPod is running"), "\(r.output)"); #expect(Pod(at: image.volume) != nil)
+        lock.release()
+        r = try run(InterruptionTests.cli.path, eject, allowFailure: true)
+        #expect(r.status == 0, "\(r.output)"); #expect(Pod(at: image.volume) == nil)
+        if r.status == 0 { image.forget() }
+    }
+
     @Test func aForeignSignatureIsRefused() throws {
         let s = Scratch(), volume = s.folder("ipod")
         let pod = try FakePod.make(at: volume), before = try DurableFiles.contents(pod.layout.database)

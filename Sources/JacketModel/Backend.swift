@@ -186,5 +186,10 @@ public struct LiveBackend: Backend {
         try await engine.forget(access)
     }
 
-    public func eject(_ expected: ConnectedPod) async throws { try await pod(expected).eject() }
+    /// Not while a sync from the command line has the iPod. Between two songs no file is open, so macOS wouldn't refuse.
+    public func eject(_ expected: ConnectedPod) async throws {
+        let pod = try pod(expected), lock = try pod.guid.map { try PodLock($0, folder: workFolder) }
+        defer { lock?.release() }
+        try await pod.eject()
+    }
 }
