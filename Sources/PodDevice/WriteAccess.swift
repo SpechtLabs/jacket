@@ -33,7 +33,8 @@ public struct WriteAccess: Sendable {
     private init(pod: Pod, guid: FireWireGUID, databaseHash: String) { self.pod = pod; self.guid = guid; self.databaseHash = databaseHash }
 
     /// The gate. Signs the iPod's own database in memory with the GUID found and compares; also makes sure that
-    /// reading and writing the database loses nothing. Changes nothing on the iPod.
+    /// reading and writing the database loses nothing. Changes nothing on the iPod, except that it finishes a
+    /// replacement which a power cut stopped halfway.
     public static func checking(_ pod: Pod) throws -> WriteAccess {
         let (guid, bytes) = try check(pod)
         return WriteAccess(pod: pod, guid: guid, databaseHash: DurableFiles.sha256(bytes))
@@ -41,7 +42,7 @@ public struct WriteAccess: Sendable {
 
     private static func check(_ pod: Pod) throws -> (FireWireGUID, [UInt8]) {
         let guid = try checkDevice(pod)
-        guard FileManager.default.fileExists(atPath: pod.layout.database.path) else { throw GateError.noDatabase }
+        if !FileManager.default.fileExists(atPath: pod.layout.database.path) { try finishReplacement(pod, guid) }
         let bytes = try DurableFiles.contents(pod.layout.database)
         do {
             var database = try MusicDatabase(parsing: bytes)
@@ -54,6 +55,16 @@ public struct WriteAccess: Sendable {
             throw GateError.unreadableDatabase("\(error)")
         }
         return (guid, bytes)
+    }
+
+    /// FAT has no atomic rename. If the power goes in between, the old database is gone and the new one, complete and
+    /// flushed, still has its temporary name.
+    private static func finishReplacement(_ pod: Pod, _ guid: FireWireGUID) throws {
+        let database = pod.layout.database, waiting = database.appendingPathExtension("jacket-tmp")
+        guard let bytes = try? DurableFiles.contents(waiting), (try? MusicDatabase(parsing: bytes)) != nil,
+              (try? Hash58.verify(bytes, guid: guid)) == true else { throw GateError.noDatabase }
+        guard rename(waiting.path, database.path) == 0 else { throw FileError("rename", database.path) }
+        try DurableFiles.flushDrive(database.deletingLastPathComponent())
     }
 
     private static func checkDevice(_ pod: Pod) throws -> FireWireGUID {

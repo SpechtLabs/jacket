@@ -98,6 +98,21 @@ import TestSupport
         #expect(throws: GateError.notEmpty) { try WriteAccess.initializing(pod, named: "x") }
     }
 
+    /// The power went between removing the old name and giving the new one.
+    @Test func finishesAnInterruptedReplacement() throws {
+        let s = Scratch()
+        let pod = try FakePod.make(at: s.url)
+        let database = pod.layout.database, waiting = database.appendingPathExtension("jacket-tmp")
+        let good = try Data(contentsOf: database)
+        try FileManager.default.removeItem(at: database)
+        try good.prefix(good.count - 9).write(to: waiting)
+        #expect(throws: GateError.noDatabase) { try WriteAccess.checking(pod) }
+        try good.write(to: waiting)
+        #expect(try WriteAccess.checking(pod).databaseHash == DurableFiles.sha256([UInt8](good)))
+        #expect(try Data(contentsOf: database) == good)
+        #expect(!FileManager.default.fileExists(atPath: waiting.path))
+    }
+
     @Test func setsUpAnEmptyIPodOnRequest() throws {
         let s = Scratch()
         let device = s.folder("iPod_Control/Device")
