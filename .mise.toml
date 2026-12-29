@@ -4,7 +4,7 @@ actionlint = "1.7.12"
 shellcheck = "0.12.0"
 bun = "1.4.5"
 node = "24.24.0"
-markdownlint-cli2 = "0.24.2"
+markdownlint-cli2 = "0.25.0"
 
 [tasks.test]
 description = "Unit tests and a sample of the interruption tests"
