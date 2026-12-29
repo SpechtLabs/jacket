@@ -79,13 +79,14 @@ import Testing
 
     /// The iPod gets a request from jacket only when somebody wants a diagnosis.
     @Test func connectingSendsNoRequest() async throws {
-        let image = try DiskImage(.hfsPlusJournaled), home = Scratch(), asked = Requests()
-        try FakePod.make(at: image.volume)
+        // A folder does: making a disk image would hold up the main thread, and with it every other test here.
+        let s = Scratch(), volume = s.folder("pod"), home = s.folder("home"), asked = Requests()
+        try FakePod.make(at: volume)
         // Like most iPods, it doesn't say on its disk which colour it has.
-        try Data("FirewireGuid: 0x\(Sample.guid)\n".utf8).write(to: PodLayout(volume: image.volume).device.appending(path: "SysInfo"))
-        let backend = LiveBackend(home: home.url, onlyVolume: image.volume) { _ in asked.add(); return .found(SysInfo(values: ["SerialNumber": "8K0230ZZ9ZU"])) }
+        try Data("FirewireGuid: 0x\(Sample.guid)\n".utf8).write(to: PodLayout(volume: volume).device.appending(path: "SysInfo"))
+        let backend = LiveBackend(home: home, onlyVolume: volume) { _ in asked.add(); return .found(SysInfo(values: ["SerialNumber": "8K0230ZZ9ZU"])) }
         func start() async throws -> AppModel {
-            let m = AppModel(backend: backend, preferences: Preferences(inMemory: ()), home: home.url)
+            let m = AppModel(backend: backend, preferences: Preferences(inMemory: ()), home: home)
             m.start()
             try #require(await wait { m.connectedPod != nil })
             // Otherwise the question about the unknown iPod opens its page each time.
@@ -100,7 +101,7 @@ import Testing
         #expect(asked.count == 0)
 
         // While something else has the iPod to itself, not even then.
-        let lock = try PodLock(Sample.guid, folder: home.url.appending(path: "Work"))
+        let lock = try PodLock(Sample.guid, folder: home.appending(path: "Work"))
         m.show(.diagnostics)
         try #require(await wait { m.diagnostics.problem != nil })
         #expect(asked.count == 0); #expect(m.diagnostics.problem!.contains("is running")); #expect(m.diagnostics.report == nil)
