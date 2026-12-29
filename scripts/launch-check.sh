@@ -11,12 +11,14 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 if [ "${1:-}" = --one ]; then
     target=$2 look=$3
     shift 3
-    if out=$(perl -e 'alarm 180; exec @ARGV or die' "$target" --demo "$@" --check --appearance "$look" 2>&1); then
+    # Dark runs show scroll bars all the time, as Macs with a mouse do. They take width away, and that has crashed the app.
+    bars=WhenScrolling; [ "$look" = dark ] && bars=Always
+    if out=$(perl -e 'alarm 180; exec @ARGV or die' "$target" --demo "$@" --check --appearance "$look" -AppleShowScrollBars $bars 2>&1); then
         echo "ok    $*, $look"
         exit 0
     else
         code=$?
-        printf 'FAIL  %s, %s: exit %s%s\n%s\n' "$*" "$look" "$code" "$([ $code = 142 ] && echo ', it hung')" "$(echo "$out" | tail -5)"
+        printf 'FAIL  %s, %s: exit %s%s\n%s\n' "$*" "$look" "$code" "$([ $code = 142 ] && echo ', it hung')" "$(echo "$out" | tail -70)"
         exit 1
     fi
 fi

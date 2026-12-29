@@ -6,15 +6,45 @@ struct SelectionView: View {
     @Environment(WindowState.self) private var window
     @Environment(\.undoManager) private var undo
     @State private var expanded: Set<String> = []
-    @State private var width = 900.0
+    @State private var columns = Columns.all
+    @FocusState private var isFocused: Bool
+    /// The keyboard belongs to the table, but the new one doesn't have it yet.
+    @State private var owesFocus = false
+
+    /// What matters least goes first when the window gets narrow.
+    private enum Columns {
+        case all, withoutLibrary, fewest
+        init(width: Double) { self = width > 660 ? .all : width > 560 ? .withoutLibrary : .fewest }
+    }
 
     var body: some View {
+        ScrollViewReader { reader in
+            table
+                // A new table for other columns. Taking one out of a table on the screen crashes AppKit if it happens to be
+                // working out its size at that moment, which it often is when scroll bars always show.
+                .id(columns)
+                .focused($isFocused)
+                .onGeometryChange(for: Columns.self) { Columns(width: $0.size.width) } action: { now in
+                    guard now != columns else { return }
+                    if isFocused { owesFocus = true }
+                    columns = now
+                    // The new table goes on where the old one was.
+                    Task {
+                        if let id = model.selectedRows.first { reader.scrollTo(id, anchor: .center) }
+                        if owesFocus { isFocused = true }
+                    }
+                }
+        }
+        .onChange(of: isFocused) { if isFocused { owesFocus = false } }
+        .overlay { EmptyRows() }
+    }
+
+    private var table: some View {
         @Bindable var model = model
-        Table(of: SelectionRow.self, selection: $model.selectedRows) {
+        return Table(of: SelectionRow.self, selection: $model.selectedRows) {
             TableColumn("Name") { row in NameCell(row: row, model: model, undo: undo).modifier(Tint(row: row)) }.width(min: 150, ideal: 330)
-            // What matters least goes first when the window gets narrow.
-            if width > 560 { TableColumn("Tracks") { row in cell(row, Text(row.trackCount, format: .number).monospacedDigit(), .trailing) }.width(46).alignment(.trailing) }
-            if width > 660 { TableColumn("In the library") { row in cell(row, Text(row.atHome)).help(row.atHomeHelp) }.width(min: 90, ideal: 105) }
+            if columns != .fewest { TableColumn("Tracks") { row in cell(row, Text(row.trackCount, format: .number).monospacedDigit(), .trailing) }.width(46).alignment(.trailing) }
+            if columns == .all { TableColumn("In the library") { row in cell(row, Text(row.atHome)).help(row.atHomeHelp) }.width(min: 90, ideal: 105) }
             TableColumn("On the iPod as") { row in cell(row, Text(row.onPod)).help(row.onPodHelp) }.width(min: 96, ideal: 165)
             TableColumn("Size") { row in cell(row, Text(row.tick == .off ? "" : Wording.size(row.size)).monospacedDigit(), .trailing) }.width(60).alignment(.trailing)
         } rows: {
@@ -34,8 +64,6 @@ struct SelectionView: View {
         .contextMenu(forSelectionType: String.self) { RowMenu(ids: $0) } primaryAction: { ids in model.selectedRows = ids; window.showsInspector = true }
         .onKeyPress(.space) { guard !model.selectedRows.isEmpty else { return .ignored }; model.toggle(model.selectedRows, undo: undo); return .handled }
         .onKeyPress(.return) { guard !model.selectedRows.isEmpty else { return .ignored }; window.showsInspector = true; return .handled }
-        .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
-        .overlay { EmptyRows() }
     }
 
     private func cell(_ row: SelectionRow, _ text: Text, _ alignment: Alignment = .leading) -> some View {
