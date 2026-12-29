@@ -15,10 +15,16 @@ import TestSupport
     }
 
     /// A whole volume without `iPod_Control`, on a USB device with the given product number.
-    @Test func aBlankDiskIsAPodOnlyIfTheDeviceIsAClassic() throws {
+    @Test func aBlankDiskIsAPodOnlyIfTheDeviceIsOne() throws {
         let image = try DiskImage(.hfsPlusJournaled)
         func look(_ product: Int) -> Pod? { Pod(at: image.volume) { _ in USBIdentity(vendorID: USBIdentity.apple, productID: product, serialNumber: Sample.guid.description) } }
-        #expect(Pod(at: image.volume) == nil && look(0x1260) == nil)
+        #expect(Pod(at: image.volume) == nil && look(0x8600) == nil)
+        // An empty nano is recognised, but the gate doesn't let anybody set it up.
+        let nano = try #require(look(0x1260))
+        #expect(nano.isBlank && nano.model.generation == .nano2)
+        #expect(throws: GateError.unsupportedModel) { try WriteAccess.initializing(nano, named: "No") }
+        #expect(throws: GateError.unsupportedModel) { try WriteAccess.checking(nano) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: image.volume.path).allSatisfy { $0.hasPrefix(".") })
         let pod = try #require(look(USBIdentity.classicProduct))
         #expect(pod.isBlank && pod.guid == Sample.guid && PodConnection(pod) == .blank(pod))
         // Setting up makes the folders; afterwards it's an ordinary iPod.

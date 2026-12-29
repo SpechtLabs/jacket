@@ -468,10 +468,12 @@ First run adds one step after the scan: "**Tell the Music app about the folder, 
 
 The first page, and the one the window opens on. It answers three questions without a click: which iPod is this, what happens next, and which button does it.
 
-- The iPod is drawn in code, silver or black by model, and its little screen is live: free space, "84 changes", the cover and progress while syncing, a tick at the end. An earlier version of this document rejected such a drawing as charming for a day. It earns its place because it carries the state.
+- The iPod is drawn in code, as the model and in the colour that is connected, and its little screen is live: free space, "84 changes", the cover and progress while syncing, a tick at the end. An earlier version of this document rejected such a drawing as charming for a day. It earns its place because it carries the state.
 - Without an iPod, a cable waits below the drawing. The page moves on by itself when one is plugged in.
 - An iPod with music from elsewhere gets a page, not an alert. It says what's on it and offers to keep it, leave it alone or erase it, in that order. It also says that nothing happens before Sync and that the database is backed up first. Erasing asks once more.
 - An iPod without a database, one that can't be read and one without disk use each say so here, with the one thing to do about it.
+- An iPod that jacket can't sync gets its own drawing and name, one calm sentence, and Eject. Nothing there writes. The page follows the gate's answer, not a list of its own.
+- An iPod that doesn't say which colour it is gets a small menu under the drawing. The answer is kept on the Mac.
 - After a sync, Eject is the big button.
 
 Orange is for what a sync changes, so secondary buttons are neutral.
@@ -486,13 +488,13 @@ A list like Changes, for someone who has just bought an old iPod.
 - Each state has a sign of its own shape. Orange stays reserved for what a sync changes.
 - The read test draws speed over the disk in the neutral colour of the capacity bar. Slow and unreadable places are signs below the columns, so a short column and a warning can't be mistaken for each other. The chart fills in while the test runs.
 - A test and a sync exclude each other. Cancelling works at once even if the disk hangs.
-- Looking starts by itself when the page opens, because it only reads. The read test waits for a click.
+- Looking starts when somebody opens the page, because it only reads. Connecting an iPod while the page is open shows a button instead, since a diagnosis sends the iPod a request and jacket never does that by itself. The read test waits for a click.
 
 ## Pictures and the launch check
 
-`jacket --demo <scene>` runs on invented music and an invented iPod; `jacket --scenes` lists the scenes. `scripts/launch-check.sh [jacket.app]` opens all of them in light and dark, with every page and the settings, outside the screen and without taking the focus. It fails if one crashes, hangs or shows no window.
+`jacket --demo <scene>` runs on invented music and an invented iPod; `jacket --scenes` lists the scenes. `scripts/launch-check.sh [jacket.app]` opens all of them in light and dark, with every page and the settings, outside the screen and without taking the focus. It also opens the iPod page once for every generation. It fails if one crashes, hangs or shows no window.
 
-Debug builds take the pictures in `docs/.vuepress/public/images`: `jacket --demo changes --page pod --size 1120x700 --capture ipod-light.png --appearance light -AppleLocale en_US`.
+Debug builds take the pictures in `docs/.vuepress/public/images`: `jacket --demo changes --page pod --size 1120x700 --capture ipod-light.png --appearance light -AppleLocale en_US`. `--ipod "nano4 blue"` shows another iPod, and `--ipods` lists the generations.
 
 ## Where the app differs
 

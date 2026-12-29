@@ -54,7 +54,7 @@ public struct Pod: Sendable, Hashable, Identifiable {
 
     public var modelName: String { model.name }
 
-    /// Looks at one volume or folder. Without an `iPod_Control` folder it's only accepted if the USB device says it's an iPod classic.
+    /// Looks at one volume or folder. Without an `iPod_Control` folder it's only accepted if the USB device says it's an iPod.
     /// Changes nothing.
     public init?(at volume: URL) { self.init(at: volume, usb: USBIdentity.behind(bsdName:)) }
 
@@ -75,7 +75,7 @@ public struct Pod: Sendable, Hashable, Identifiable {
             isBlank = false
         } else {
             // A disk that jacket isn't allowed to read must not pass for an empty one, so its root has to be listed.
-            guard usb?.isClassic == true, let names = try? FileManager.default.contentsOfDirectory(atPath: volume.path),
+            guard usb?.isIPod == true, let names = try? FileManager.default.contentsOfDirectory(atPath: volume.path),
                   !names.contains(where: { $0.lowercased() == "ipod_control" }) else { return nil }
             isBlank = true
         }

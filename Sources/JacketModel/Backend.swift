@@ -12,6 +12,8 @@ public enum PodProblem: Sendable, Equatable {
     /// The disk is empty: not even the iPod's folders are there, as after erasing. jacket can make them too.
     case blank
     case unreadable
+    /// The gate doesn't let jacket write to this model.
+    case unsupported
     /// The gate said no; the text says why.
     case refused(String)
 }
@@ -32,10 +34,18 @@ public struct ConnectedPod: Sendable, Equatable {
     }
 }
 
+/// An iPod on the cable whose disk can't be seen.
+public struct AttachedPod: Sendable, Equatable {
+    /// The same as ``ConnectedPod/id`` once its disk is there, if the device gives it.
+    public var id: String?
+    public var model: PodModel
+    public init(id: String? = nil, model: PodModel = .unknown) { self.id = id; self.model = model }
+}
+
 public enum Device: Sendable, Equatable {
     case none
     /// On the cable, but its disk can't be seen.
-    case withoutDisk
+    case withoutDisk(AttachedPod)
     case pod(ConnectedPod)
 }
 
@@ -102,7 +112,7 @@ public struct LiveBackend: Backend {
     func device(_ connection: PodConnection) -> Device {
         switch connection {
         case .none: .none
-        case .attachedWithoutDisk: .withoutDisk
+        case .attachedWithoutDisk(let usb): .withoutDisk(AttachedPod(id: usb.serialNumber.flatMap(FireWireGUID.init)?.description, model: .identify(usbProduct: usb.productID)))
         case .connected(let pod), .blank(let pod): look(pod)
         }
     }
@@ -113,6 +123,8 @@ public struct LiveBackend: Backend {
         // The gate comes first: it may finish a replacement of the database that a power cut stopped.
         var refusal: (any Error)?
         do { _ = try WriteAccess.checking(pod) } catch { refusal = error }
+        // Whether a model is supported is for the gate alone to say. Other iPods are only named.
+        if case GateError.unsupportedModel? = refusal { out.problem = .unsupported; out.finderMaySync = false; return .pod(out) }
         if FileManager.default.fileExists(atPath: pod.layout.database.path) {
             out.state = try? PodState(reading: pod)
             out.state?.model = out.model

@@ -55,8 +55,10 @@ public final class DemoBackend: Backend, @unchecked Sendable {
         if scene == .unreadable { connected.state = nil; connected.problem = .unreadable; state = nil }
         if scene == .needsSetup || scene == .littleKnown { connected.state = nil; connected.problem = .needsSetup; connected.name = "IPOD"; state = nil }
         if scene == .blank { connected.state = nil; connected.problem = .blank; connected.name = "IPOD"; state = nil }
+        // As the gate would say about a real one.
+        if self.model.family != .classic { connected.state = nil; connected.problem = .unsupported; state = nil }
         if scene == .finderCheck { connected.finderMaySync = true }
-        device = switch scene { case .noPod, .neverPod, .firstRun, .scanning, .arriving: .none; case .noDisk: .withoutDisk; default: .pod(connected) }
+        device = switch scene { case .noPod, .neverPod, .firstRun, .scanning, .arriving: .none; case .noDisk: .withoutDisk(AttachedPod(id: Self.guid.description, model: self.model)); default: .pod(connected) }
     }
 
     /// What the Mac remembers from before, and which tracks are new since then.
@@ -140,7 +142,7 @@ public final class DemoBackend: Backend, @unchecked Sendable {
     }
     /// Plugs the invented iPod in: first the cable, then the disk.
     func arrive() async {
-        lock.withLock { _ = feed?.yield(.withoutDisk) }
+        lock.withLock { _ = feed?.yield(.withoutDisk(AttachedPod(id: Self.guid.description, model: model))) }
         try? await Task.sleep(for: .milliseconds(1500))
         lock.withLock {
             device = .pod(ConnectedPod(id: Self.guid.description, name: state!.name, volume: URL(filePath: "/Volumes/IPOD"), state: state, model: model))
@@ -300,7 +302,8 @@ public final class DemoBackend: Backend, @unchecked Sendable {
 
     /// Goes to the state the scene is about, as soon as the model has the library and the iPod.
     @MainActor public static func play(_ scene: DemoScene, on model: AppModel) async {
-        for _ in 0..<200 where model.libraryState != .ready || model.podState == nil && scene != .littleKnown { if [.firstRun, .scanning, .libraryMissing, .neverPod, .unreadable, .needsSetup, .blank].contains(scene) { return }; try? await Task.sleep(for: .milliseconds(20)) }
+        let isDiagnosis = [.healthyDisk, .wornDisk, .littleKnown, .diskTest].contains(scene)
+        for _ in 0..<200 where model.libraryState != .ready || (isDiagnosis ? model.connectedPod == nil : model.podState == nil) { if [.firstRun, .scanning, .libraryMissing, .neverPod, .unreadable, .needsSetup, .blank].contains(scene) || !isDiagnosis && model.connectedPod?.problem == .unsupported { return }; try? await Task.sleep(for: .milliseconds(20)) }
         switch scene {
         case .selection, .tooMuch, .noPod: model.show(.selection)
         case .changes, .interrupted, .otherLibrary: model.show(.changes)

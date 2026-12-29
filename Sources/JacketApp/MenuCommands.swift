@@ -56,7 +56,7 @@ struct FinishMenu: View {
         let all = model.finishChoices
         Menu(title) {
             ForEach(all, id: \.self) { f in
-                Toggle(Wording.finish(f, among: all), isOn: Binding { model.podFinish == f } set: { on in if on { model.choose(finish: f) } })
+                Toggle(Wording.finish(f, among: all), isOn: Binding { model.isDrawn(in: f) } set: { on in if on { model.choose(finish: f) } })
             }
         }.disabled(all.isEmpty)
     }

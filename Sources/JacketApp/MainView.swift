@@ -1,4 +1,5 @@
 import JacketModel
+import PodDevice
 import SwiftUI
 
 struct MainView: View {
@@ -148,11 +149,14 @@ private struct MainSplit: View {
 }
 
 private struct Sidebar: View {
+    private static func symbol(_ generation: PodModel.Generation) -> String {
+        switch generation { case .shuffle1: "ipod.shuffle.gen1"; case .shuffle2: "ipod.shuffle.gen2"; case .shuffle3: "ipod.shuffle.gen3"; case .shuffle4: "ipod.shuffle.gen4"; default: "ipod" }
+    }
     @Environment(AppModel.self) private var model
     var body: some View {
         List(selection: Binding(get: { model.screen as Screen? }, set: { if let s = $0 { model.show(s) } })) {
             Section {
-                Label(model.podName, systemImage: "ipod").tag(Screen.pod)
+                Label(model.podName, systemImage: Self.symbol(model.podModel.generation)).tag(Screen.pod)
                 Label("Selection", systemImage: "checklist").tag(Screen.selection)
                 Label("Changes", systemImage: "plusminus").tag(Screen.changes).badge(model.changeCount > 0 ? Text(model.changeCount, format: .number.locale(Wording.locale)).foregroundStyle(Color.jacketAccent).bold() : nil)
                     .accessibilityLabel(model.changeCount > 0 ? "Changes, \(model.changeCount) waiting" : "Changes")
