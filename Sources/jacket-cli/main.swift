@@ -284,6 +284,8 @@ func main() async throws {
     case "restore":
         let pod = try args.pod(), id = try args.value(1, "the backup")
         guard let guid = pod.guid else { throw GateError.noGUID }
+        let lock = try PodLock(guid, folder: args.work)
+        defer { lock.release() }
         guard let b = args.backups.list(for: guid).first(where: { $0.id == id }) else { throw fail("There's no backup \(id).") }
         let missing = try args.backups.restore(b, to: pod)
         print("Databases of \(id) are back.")

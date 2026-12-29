@@ -45,8 +45,16 @@ import TestSupport
         #expect(r.status == 1); #expect(r.output.contains("1 missing"))
         try data.write(to: file)
 
-        // Back to the empty database.
-        r = try cli("restore", volume.path, String(backups[0].prefix { $0 != " " }))
+        // Back to the empty database, but not while a sync or a disk test has the iPod. That comes before any other check.
+        let backup = String(backups[0].prefix { $0 != " " }), database = PodLayout(volume: volume).database, full = try DurableFiles.contents(database)
+        let busy = try PodLock(Sample.guid, folder: URL(filePath: home).appending(path: "Work"))
+        for id in [backup, "nonsense"] {
+            r = try cli("restore", volume.path, id)
+            #expect(r.status == 1); #expect(r.output.contains("A sync with this iPod is running"), "\(r.output)")
+        }
+        #expect(try DurableFiles.contents(database) == full)
+        busy.release()
+        r = try cli("restore", volume.path, backup)
         #expect(r.status == 0, "\(r.output)")
         #expect(try MusicDatabase(parsing: DurableFiles.contents(PodLayout(volume: volume).database)).tracks.isEmpty)
         #expect(try cli("nonsense").status == 1); #expect(try cli("sync", volume.path, root.path, "--only", "nothing").status == 1)
