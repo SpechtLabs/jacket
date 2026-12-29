@@ -82,15 +82,16 @@ public final class DiskImage: @unchecked Sendable {
 public enum FakePod {
     /// Lays a folder or volume out like an iPod that Finder has set up, with music that jacket didn't put there.
     @discardableResult
-    public static func make(at volume: URL, foreignTracks: Int = 3, guid: FireWireGUID = Sample.guid) throws -> Pod {
+    public static func make(at volume: URL, foreignTracks: Int = 3, guid: FireWireGUID = Sample.guid, model: String = "C293", folders: Int = 50) throws -> Pod {
         let layout = PodLayout(volume: volume), files = FileManager.default
-        for d in [layout.itunes, layout.artwork, layout.device] + (0..<50).map({ layout.music.appending(path: $0 < 10 ? "F0\($0)" : "F\($0)") }) {
+        for d in [layout.itunes, layout.artwork, layout.device] + (0..<folders).map({ layout.music.appending(path: $0 < 10 ? "F0\($0)" : "F\($0)") }) {
             try files.createDirectory(at: d, withIntermediateDirectories: true)
         }
-        try Data("ModelNumStr: xC293\nFirewireGuid: 0x\(guid)\nvisibleBuildID: 0x02058000 (2.0.5)\n".utf8).write(to: layout.device.appending(path: "SysInfo"))
+        try Data("ModelNumStr: x\(model)\nFirewireGuid: 0x\(guid)\nvisibleBuildID: 0x02058000 (2.0.5)\n".utf8).write(to: layout.device.appending(path: "SysInfo"))
         var db = Sample.database(foreignTracks)
         for t in db.tracks { try Data((Array("foreign \(t.id) ".utf8) + [UInt8](repeating: 7, count: t.fileSize)).prefix(t.fileSize)).write(to: layout.file(t.path)!) }
-        try Data(db.serialized(signedFor: guid)).write(to: layout.database)
+        let signature = Pod(at: volume)!.generation?.capabilities?.signature ?? .hash58
+        try Data(db.serialized(signedFor: signature.signer(guid))).write(to: layout.database)
         try Data("prefs".utf8).write(to: layout.itunes.appending(path: "iTunesPrefs"))
         return Pod(at: volume)!
     }

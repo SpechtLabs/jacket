@@ -7,7 +7,7 @@ import PodDevice
 /// One sync from start to end. Used on the engine's queue only.
 final class SyncRun {
     private let plan: SyncPlan, library: Library, options: SyncOptions, control: SyncControl, work: URL
-    private let layout: PodLayout, pod: Pod, guid: FireWireGUID
+    private let layout: PodLayout, pod: Pod, guid: FireWireGUID, model: PodCapabilities
     private let onEvent: @Sendable (SyncEvent) -> Void
 
     private var database: MusicDatabase
@@ -19,6 +19,8 @@ final class SyncRun {
     private var artworkChanged = false
     private var room: ThumbnailAllocator?
     private var imageForCover: [String: UInt32] = [:]
+    /// The cover rendered last, for models where the next song of the album needs its own copy.
+    private var rendered: (cover: String, size: Int, pixels: [UInt32: [UInt8]])?
     /// Images no track shows any more. They leave the artwork database after the music database stopped mentioning them.
     private var unusedImages: Set<UInt32> = []
 
@@ -31,7 +33,7 @@ final class SyncRun {
 
     init(plan: SyncPlan, library: Library, access: WriteAccess, options: SyncOptions, control: SyncControl, work: URL, backupID: String, onEvent: @escaping @Sendable (SyncEvent) -> Void) throws {
         self.plan = plan; self.library = library; self.options = options; self.control = control; self.work = work; self.onEvent = onEvent
-        pod = access.pod; layout = access.pod.layout; guid = access.guid
+        pod = access.pod; layout = access.pod.layout; guid = access.guid; model = access.capabilities
         let bytes = try DurableFiles.contents(layout.database)
         databaseHash = DurableFiles.sha256(bytes)
         guard databaseHash == access.databaseHash else { throw GateError.changedSinceCheck }
@@ -73,7 +75,7 @@ final class SyncRun {
     private func prepare() throws {
         onEvent(.phase(.cleaningUp))
         try FileManager.default.createDirectory(at: layout.jacket, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: layout.artwork, withIntermediateDirectories: true)
+        if !model.artwork.isEmpty { try FileManager.default.createDirectory(at: layout.artwork, withIntermediateDirectories: true) }
         if let old = Journal.load(layout) {
             let leftovers = Recovery.leftovers(old, layout, database)
             try Recovery.clean(leftovers, layout, step: options.step)
@@ -84,9 +86,11 @@ final class SyncRun {
         }
         try journal.save(layout, step: options.step)
 
+        // The classic keeps the records it has.
+        if model.isExperimental { database.lengthenRecords() }
         try importFromPod()
 
-        guard options.writesArtwork else { return }
+        guard options.writesArtwork, !model.artwork.isEmpty else { return }
         if FileManager.default.fileExists(atPath: layout.artworkDatabase.path) {
             // Better no new covers than losing the ones that are there.
             artwork = try? ArtworkDatabase(parsing: DurableFiles.contents(layout.artworkDatabase))
@@ -97,7 +101,11 @@ final class SyncRun {
             for name in (try? FileManager.default.contentsOfDirectory(atPath: layout.artwork.path)) ?? [] where name.hasSuffix(".ithmb") {
                 sizes[name] = (try? FileManager.default.attributesOfItem(atPath: layout.artwork.appending(path: name).path)[.size] as? Int) ?? 0
             }
-            room = ThumbnailAllocator(database: artwork, sizes: sizes)
+            room = ThumbnailAllocator(database: artwork, sizes: sizes, formats: model.artwork)
+            guard model.sharesArtwork else {
+                database.linkArtwork(Dictionary(artwork.images.map { ($0.trackID, $0.id) }, uniquingKeysWith: { a, _ in a }))
+                return
+            }
             let images = Set(artwork.images.map(\.id))
             for t in database.tracks { if let c = entries[t.persistentID]?.coverHash, images.contains(t.artworkID) { imageForCover[c] = t.artworkID } }
         }
@@ -178,7 +186,7 @@ final class SyncRun {
     private func merge(_ new: TrackTags, into old: TrackTags) -> TrackTags { var t = new; t.comment = old.comment; t.grouping = old.grouping; return t }
 
     private func makeEntry(_ t: LibraryTrack, _ id: UInt64, added: Date) -> RecordEntry {
-        RecordEntry(t, persistentID: id, coverHash: artwork == nil ? entries[id]?.coverHash : t.cover?.sha256, added: added)
+        RecordEntry(t, persistentID: id, coverHash: artwork == nil && !model.artwork.isEmpty ? entries[id]?.coverHash : t.cover?.sha256, added: added)
     }
 
     // MARK: Adding
@@ -309,23 +317,30 @@ final class SyncRun {
         releaseImage(of: track, except: [id])
         var image: (id: UInt32, size: Int) = (0, 0)
         if let cover = t.cover {
-            if let known = imageForCover[cover.sha256], let existing = artwork!.image(id: known) {
+            if model.sharesArtwork, let known = imageForCover[cover.sha256], let existing = artwork!.image(id: known) {
                 image = (known, max(existing.sourceSize - 1, 1))
                 unusedImages.remove(known)
-            } else if let data = try? library.coverData(for: t), let renditions = try? Thumbnail.render(data) {
+            } else if let picture = render(cover.sha256, of: t) {
                 var placed: [(format: ArtworkFormat, location: ThumbnailLocation)] = []
-                for f in ArtworkFormat.classic {
+                for f in model.artwork {
                     let place = room!.allocate(f)
                     options.step("pixels \(place.file)")
-                    try DurableFiles.write(renditions[f.id]!, to: layout.artwork.appending(path: place.file), at: place.offset)
+                    try DurableFiles.write(picture.pixels[f.id]!, to: layout.artwork.appending(path: place.file), at: place.offset)
                     placed.append((f, place))
                 }
-                image = (artwork!.add(trackID: id, sourceSize: data.count, thumbnails: placed), data.count)
-                imageForCover[cover.sha256] = image.id
+                image = (artwork!.add(trackID: id, sourceSize: picture.size, thumbnails: placed), picture.size)
+                if model.sharesArtwork { imageForCover[cover.sha256] = image.id }
                 artworkChanged = true
             } else { report.coversMissing.append(t.path) }
         }
         try database.updateTrack(persistentID: id) { $0.setArtwork(id: image.id, sourceSize: image.size) }
+    }
+
+    private func render(_ cover: String, of t: LibraryTrack) -> (size: Int, pixels: [UInt32: [UInt8]])? {
+        if let r = rendered, r.cover == cover { return (r.size, r.pixels) }
+        guard let data = try? library.coverData(for: t), let pixels = try? Thumbnail.render(data, formats: model.artwork) else { return nil }
+        rendered = (cover, data.count, pixels)
+        return (data.count, pixels)
     }
 
     /// Notes that these tracks stop showing their image; if nobody else shows it, it can go.
@@ -349,8 +364,8 @@ final class SyncRun {
             artworkChanged = false
         }
 
-        let bytes = try database.serialized(signedFor: guid), hash = DurableFiles.sha256(bytes)
-        guard try Hash58.verify(bytes, guid: guid), let again = try? MusicDatabase(parsing: bytes), again.tracks.count == database.tracks.count, again.playlists.map(\.trackIDs) == database.playlists.map(\.trackIDs) else { throw SyncError.internalCheckFailed("music database") }
+        let bytes = try database.serialized(signedFor: model.signature.signer(guid)), hash = DurableFiles.sha256(bytes)
+        guard try model.signature.isValid(on: bytes, for: guid), let again = try? MusicDatabase(parsing: bytes), again.tracks.count == database.tracks.count, again.playlists.map(\.trackIDs) == database.playlists.map(\.trackIDs) else { throw SyncError.internalCheckFailed("music database") }
         record.entries = entries.values.sorted { $0.persistentID < $1.persistentID }
         let file = RecordFile(generations: [.init(databaseHash: databaseHash, record: committedRecord), .init(databaseHash: hash, record: record)])
         try DurableFiles.replace(RecordFile.url(layout), with: file.bytes(), step: options.step)

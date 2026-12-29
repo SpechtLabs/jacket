@@ -25,6 +25,8 @@ public final class Preferences {
 
     /// iPods, by id, for which the person said that the Finder doesn't sync them.
     var finderChecked: [String] { get { get("finderChecked") ?? [] } set { set(newValue, "finderChecked") } }
+    /// iPods, by id, for which the person agreed to try jacket although it was never tried on their model.
+    var experimentalAccepted: [String] { get { get("experimentalAccepted") ?? [] } set { set(newValue, "experimentalAccepted") } }
     /// iPods that jacket made the database for.
     var setUpHere: [String] { get { get("setUpHere") ?? [] } set { set(newValue, "setUpHere") } }
     /// iPods for which the advice to start with one album was dismissed.

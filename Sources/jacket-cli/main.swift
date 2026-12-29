@@ -6,7 +6,7 @@ import PodDevice
 import PodSync
 
 let help = """
-jacket-cli: puts a music library on an iPod classic
+jacket-cli: puts a music library on an iPod
 
   jacket-cli ipods                       iPods connected to this Mac
   jacket-cli inspect <volume>            what's on an iPod, without changing anything
@@ -14,7 +14,7 @@ jacket-cli: puts a music library on an iPod classic
   jacket-cli backup <volume>             copies the databases to the Mac (--everything: the whole disk)
   jacket-cli backups <volume>            lists the backups of an iPod
   jacket-cli restore <volume> <backup>   puts the databases of a backup back
-  jacket-cli initialize <volume> <name>  sets up an iPod without any music
+  jacket-cli initialize <volume> <name>  sets up an iPod classic without any music
   jacket-cli plan <volume> <library>     shows what a sync would do
   jacket-cli sync <volume> <library>     does it
   jacket-cli eject <volume>
@@ -27,6 +27,7 @@ tracks jacket put there earlier and that aren't selected are removed. Music from
   --start-fresh          also remove music that jacket didn't put there
   --no-artwork           leave out covers
   --no-read-back         don't read copied files back from the iPod
+  --experimental         sync although jacket was never tried on this model; only needed the first time
   --home <folder>        where backups, work files and the library cache go
 """
 
@@ -52,7 +53,7 @@ struct Arguments {
                 guard i < list.endIndex else { throw fail("\(a) needs a value") }
                 if a == "--only" { only.append(list[i]) } else { options[a] = list[i] }
                 i += 1
-            case "--everything", "--start-fresh", "--no-artwork", "--no-read-back": flags.insert(a)
+            case "--everything", "--start-fresh", "--no-artwork", "--no-read-back", "--experimental": flags.insert(a)
             default:
                 guard !a.hasPrefix("-") else { throw fail("unknown option \(a)") }
                 values.append(a)
@@ -89,7 +90,10 @@ func describe(_ e: any Error) -> String {
     switch e {
     case let e as Failure: e.text
     case GateError.noGUID: "The iPod's FireWire GUID can't be found, so its database can't be signed."
-    case GateError.unsupportedModel: "Only the iPod classic is supported."
+    case GateError.unsupportedModel: "jacket can't tell which model this is, or the disk seems to come from another one. It won't write to it."
+    case GateError.unsupportedGeneration(let g): g.refusal
+    case GateError.needsFinderSetup: "There's no music database, and on this model jacket doesn't make the first one. Set the iPod up in the Finder first."
+    case SyncError.needsConsent: "jacket was never tried on a real iPod of this model. It was only checked on disk images. The databases are backed up before a sync, the songs aren't. To try it, add --experimental."
     case GateError.readOnlyVolume: "The iPod is mounted read-only. It may be formatted for a system this Mac can't write to, or its file system may be damaged."
     case GateError.noDatabase: "There's no music database. If the iPod is empty, set it up with: jacket-cli initialize"
     case GateError.unreadableDatabase(let why): "The music database can't be read, so jacket won't touch it. (\(why))"
@@ -112,6 +116,7 @@ func showBasics(_ pod: Pod) {
     print("\(pod.modelName), \(pod.volumeName)")
     print("  model number  \(pod.modelNumber ?? "unknown")")
     print("  GUID          \(pod.guid?.description ?? "not found")\(pod.guidSource.map { " (from \($0.rawValue))" } ?? "")")
+    if let g = pod.generation { print("  support       \(g.capabilities.map { $0.isExperimental ? "experimental, never tried on this model" : "yes" } ?? "no")") }
     print("  file system   \(pod.filesystem.rawValue)\(pod.isReadOnly ? ", read-only" : "")")
     print("  space         \(size(pod.freeSpace)) free of \(size(pod.capacity))")
 }
@@ -209,6 +214,7 @@ func main() async throws {
         var options = SyncOptions(backups: args.backups, workFolder: args.home.appending(path: "Work", directoryHint: .isDirectory))
         options.writesArtwork = !args.flags.contains("--no-artwork")
         options.readsBack = !args.flags.contains("--no-read-back")
+        options.acceptsExperimental = args.flags.contains("--experimental")
         #if DEBUG
         let faults = Faults()
         options.step = faults.step

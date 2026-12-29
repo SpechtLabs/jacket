@@ -11,7 +11,7 @@ import PodSync
 public enum DemoScene: String, CaseIterable, Sendable {
     case selection, changes, syncing, done, stopped, interrupted, upToDate = "up-to-date", tooMuch = "too-much", past
     case firstRun = "first-run", scanning, libraryMissing = "library-missing"
-    case noPod = "no-ipod", neverPod = "never-ipod", noDisk = "no-disk", unknownPod = "unknown-ipod", newPod = "new-ipod", needsSetup = "no-database", blank = "empty-disk", unreadable, arriving, finderCheck = "finder-check", erasing, otherLibrary = "other-library"
+    case noPod = "no-ipod", neverPod = "never-ipod", noDisk = "no-disk", unknownPod = "unknown-ipod", newPod = "new-ipod", needsSetup = "no-database", blank = "empty-disk", unreadable, arriving, finderCheck = "finder-check", erasing, experimental, otherLibrary = "other-library"
 }
 
 /// Invented music and an invented iPod. Touches no files outside its own temporary folder and no devices.
@@ -39,6 +39,7 @@ public final class DemoBackend: Backend, @unchecked Sendable {
         case .interrupted: pod.interruption = Interruption(started: now.addingTimeInterval(-86400), done: 43, total: 160, leftovers: ["iPod_Control/Music/F07/QK3PZD.m4a"])
         case .unknownPod, .erasing: pod.name = "Ines's iPod"; pod.modelName = "iPod classic 120 GB (2008)"; pod.isBlack = true; pod.capacity = 119_700_000_000; pod.tracks = Self.foreign(1204); pod.lastSync = nil; pod.libraryRoot = nil; pod.freeSpace = pod.capacity - 9_000_000_000
         case .newPod: pod.tracks = []; pod.lastSync = nil; pod.libraryRoot = nil; pod.freeSpace = pod.capacity - 300_000_000
+        case .experimental: pod.modelName = PodGeneration.video55.name; pod.generation = .video55; pod.tracks = []; pod.lastSync = nil; pod.libraryRoot = nil; pod.capacity = 79_800_000_000; pod.freeSpace = pod.capacity - 300_000_000
         case .otherLibrary: pod.libraryRoot = "/Volumes/Old/Music"
         default: break
         }
@@ -52,7 +53,7 @@ public final class DemoBackend: Backend, @unchecked Sendable {
     }
 
     /// What the Mac remembers from before, and which tracks are new since then.
-    var remembered: PodState? { lock.withLock { [.unknownPod, .erasing, .newPod, .needsSetup, .blank, .unreadable].contains(scene) ? nil : state } }
+    var remembered: PodState? { lock.withLock { [.unknownPod, .erasing, .newPod, .experimental, .needsSetup, .blank, .unreadable].contains(scene) ? nil : state } }
 
     public func devices() -> AsyncStream<Device> { AsyncStream { c in lock.withLock { feed = c; c.yield(device) } } }
     public func currentDevice() async -> Device { lock.withLock { device } }

@@ -25,6 +25,8 @@ public struct ConnectedPod: Sendable, Equatable {
     public var problem: PodProblem?
     /// A real iPod, which the Finder may be set to sync by itself. jacket can't read that setting.
     public var finderMaySync = false
+    /// The person agreed to try a model that jacket was never tried on.
+    public var acceptsExperimental = false
     public init(id: String, name: String, volume: URL, state: PodState?, problem: PodProblem? = nil, finderMaySync: Bool = false) {
         self.id = id; self.name = name; self.volume = volume; self.state = state; self.problem = problem; self.finderMaySync = finderMaySync
     }
@@ -62,7 +64,8 @@ public struct LiveBackend: Backend {
     public init(home: URL, onlyVolume: URL? = nil) { self.home = home; self.onlyVolume = onlyVolume }
 
     private var backups: BackupStore { BackupStore(folder: home.appending(path: "Backups", directoryHint: .isDirectory)) }
-    private var engine: SyncEngine { SyncEngine(options: SyncOptions(backups: backups, workFolder: home.appending(path: "Work", directoryHint: .isDirectory))) }
+    private var options: SyncOptions { SyncOptions(backups: backups, workFolder: home.appending(path: "Work", directoryHint: .isDirectory)) }
+    private var engine: SyncEngine { SyncEngine(options: options) }
 
     /// Blocking work off Swift's shared threads.
     private static func blocking<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
@@ -109,6 +112,8 @@ public struct LiveBackend: Backend {
         case nil: if out.state == nil { out.problem = .unreadable }
         case GateError.noDatabase?: out.problem = pod.isBlank ? .blank : .needsSetup
         case GateError.unreadableDatabase?: out.problem = .unreadable
+        // Says more than a database that can't be read: these models have none that jacket could read.
+        case GateError.unsupportedModel?, GateError.unsupportedGeneration?, GateError.needsFinderSetup?: out.problem = .refused(Wording.gate(refusal!))
         case let error?: out.problem = out.state == nil ? .unreadable : .refused(Wording.gate(error))
         }
         return .pod(out)
@@ -131,7 +136,9 @@ public struct LiveBackend: Backend {
 
     public func sync(_ plan: SyncPlan, library: Library, pod expected: ConnectedPod, control: SyncControl, onEvent: @escaping @Sendable (SyncEvent) -> Void) async throws -> SyncReport {
         let access = try await Self.blocking { try WriteAccess.checking(pod(expected)) }
-        return try await engine.run(plan, library: library, access: access, control: control, onEvent: onEvent)
+        var options = options
+        options.acceptsExperimental = expected.acceptsExperimental
+        return try await SyncEngine(options: options).run(plan, library: library, access: access, control: control, onEvent: onEvent)
     }
 
     public func setUp(_ expected: ConnectedPod, name: String) async throws {

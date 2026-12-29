@@ -51,18 +51,25 @@ public struct Pod: Sendable, Hashable, Identifiable {
 
     /// "iPod classic 160 GB (2009)" and so on, as far as it's known.
     public var modelName: String {
-        switch modelNumber {
+        switch generation == .classic ? modelNumber : nil {
         case "C293", "C297": "iPod classic 160 GB (late 2009)"
         case "B562", "B565": "iPod classic 120 GB (2008)"
         case "B029", "B147": "iPod classic 80 GB (2007)"
         case "B145", "B150": "iPod classic 160 GB (2007)"
-        default: usb.map { $0.isClassic ? "iPod classic" : "iPod" } ?? "iPod"
+        default: usb == nil && modelNumber.flatMap(PodGeneration.init(modelNumber:)) == nil ? "iPod" : generation?.name ?? "iPod"
         }
+    }
+
+    /// Nil if it's a USB device jacket can't place. A folder or disk image that doesn't say is taken for a classic,
+    /// and the signature of its database has to prove it.
+    public var generation: PodGeneration? {
+        if let usb { return usb.isApple ? PodGeneration(product: usb.productID, modelNumber: modelNumber) : nil }
+        return modelNumber.flatMap(PodGeneration.init(modelNumber:)) ?? .classic
     }
 
     /// Whether it's the black or the silver one. Nil if the order number isn't known.
     public var isBlack: Bool? {
-        switch modelNumber { case "C297", "B565", "B147", "B150": true; case "C293", "B562", "B029", "B145": false; default: nil }
+        switch generation == .classic ? modelNumber : nil { case "C297", "B565", "B147", "B150": true; case "C293", "B562", "B029", "B145": false; default: nil }
     }
 
     /// Looks at one volume or folder. Without an `iPod_Control` folder it's only accepted if the USB device says it's an iPod classic.

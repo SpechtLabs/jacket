@@ -11,6 +11,7 @@ public struct USBIdentity: Sendable, Hashable, Codable {
     /// The product number shared by every iPod classic.
     public static let classicProduct = 0x1261
 
+    var isApple: Bool { vendorID == Self.apple }
     public var isIPod: Bool { vendorID == Self.apple && (0x1201...0x1267).contains(productID) }
     public var isClassic: Bool { vendorID == Self.apple && productID == Self.classicProduct }
 

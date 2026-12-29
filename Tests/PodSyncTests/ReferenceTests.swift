@@ -13,10 +13,10 @@ import TestSupport
         return "jacket-reference"
     }
     /// Works on a copy in a folder no container has seen: folders shared with a container can report a replaced file's old size.
-    func reference(_ arguments: String..., on volume: URL) throws -> String {
+    func reference(_ arguments: String..., on volume: URL, model: String = "C293", sizes: [Int] = [55, 128, 320]) throws -> String {
         let files = FileManager.default, scratch = Scratch(), copy = scratch.url.appending(path: "ipod", directoryHint: .isDirectory)
         try files.copyItem(at: volume, to: copy)
-        let output = try run(Self.docker, ["run", "--rm", "--network", "none", "-e", "TZ=UTC", "-v", "\(copy.path):/ipod", Self.image.get(), arguments[0], "/ipod"] + arguments.dropFirst()).output
+        let output = try run(Self.docker, ["run", "--rm", "--network", "none", "-e", "TZ=UTC", "-e", "MODEL=x\(model)", "-e", "SIZES=" + sizes.map(String.init).joined(separator: ","), "-v", "\(copy.path):/ipod", Self.image.get(), arguments[0], "/ipod"] + arguments.dropFirst()).output
         if arguments[0] != "dump" {
             #expect(!output.contains("CRITICAL") && !output.contains("WARNING"), "\(output)")
             try files.removeItem(at: volume)
@@ -26,9 +26,9 @@ import TestSupport
     }
 
     typealias Fields = [String: String]
-    func dump(_ volume: URL) throws -> (tracks: [Fields], playlists: [Fields]) {
+    func dump(_ volume: URL, sizes: [Int] = [55, 128, 320]) throws -> (tracks: [Fields], playlists: [Fields]) {
         var tracks: [Fields] = [], playlists: [Fields] = [], inTracks = true
-        let output = try reference("dump", on: volume)
+        let output = try reference("dump", on: volume, sizes: sizes)
         try #require(output.hasPrefix("track\n"), "libgpod complains: \(output.prefix(1500))")
         for line in output.split(separator: "\n") {
             if line == "track" { tracks.append([:]); inTracks = true; continue }
@@ -92,6 +92,50 @@ import TestSupport
         }
         try compare(b.volume, "written back")
         #expect(try PodHealth(of: b.pod).isSound)
+    }
+
+    /// Both directions once more for every other model.
+    @Test(arguments: Experimental.all) func otherModels(_ m: Experimental) async throws {
+        let needs = m.generation.capabilities!, sizes = Set(needs.artwork.map(\.side)).sorted()
+        let b = try Bench(model: m.number)
+        b.options.acceptsExperimental = true
+        try await b.sync()
+        try FakeLibrary.change(at: b.root)
+        try await b.sync()
+        try compare(b.volume, "\(m.number) synced")
+        func checkPictures(_ comment: Comment) throws {
+            let theirs = try dump(b.volume, sizes: sizes).tracks
+            for (title, colour) in [("First 1", "31,0,0"), ("First 3 (new name)", "31,0,0"), ("Second 1", "0,63,0"), ("Third 1", "31,63,0")] {
+                let t = try #require(theirs.first { $0["title"] == hex(title) })
+                for s in sizes { #expect(t["pixels\(s)"] == "\(s)x\(s) \(colour)", "\(comment): \(title)") }
+                if sizes.isEmpty { #expect(t["has_artwork"] != "1", comment) }
+            }
+        }
+        try checkPictures("\(m.number) synced")
+
+        // libgpod writes it back in the form it uses for this model, and jacket's gate and next sync take that.
+        _ = try reference("rewrite", on: b.volume, model: m.number)
+        _ = try WriteAccess.checking(b.pod)
+        try compare(b.volume, "\(m.number) written back")
+        try checkPictures("\(m.number) written back")
+        #expect(try PodHealth(of: b.pod).isSound)
+
+        // One that libgpod made from nothing, joined by our music.
+        let c = try Bench(model: m.number)
+        c.options.acceptsExperimental = true
+        for d in [c.pod.layout.itunes, c.pod.layout.artwork, c.pod.layout.music] { try FileManager.default.removeItem(at: d) }
+        try FakeLibrary.blue.write(to: c.volume.appending(path: "cover.png"))
+        for e in ["m4a", "mp3"] { try Data(count: 5000).write(to: c.volume.appending(path: "source." + e)) }
+        _ = try reference("create", "/ipod/cover.png", on: c.volume, model: m.number)
+        #expect(Pod(at: c.volume)?.generation == m.generation)
+        _ = try WriteAccess.checking(c.pod)
+        let folders = try FileManager.default.contentsOfDirectory(atPath: c.pod.layout.music.path).filter { $0.hasPrefix("F") }.count
+        try await c.sync()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: c.pod.layout.music.path).filter { $0.hasPrefix("F") }.count == folders)
+        try compare(c.volume, "\(m.number) joined")
+        #expect(try PodHealth(of: c.pod).isSound)
+        let joined = try dump(c.volume, sizes: sizes).tracks
+        for s in sizes { #expect(joined[0]["pixels\(s)"] == "\(s)x\(s) 0,0,31", "\(m.number)"); #expect(joined.first { $0["title"] == hex("First 1") }?["pixels\(s)"] == "\(s)x\(s) 31,0,0", "\(m.number)") }
     }
 
     @Test func weReadWhatItWrites() async throws {
