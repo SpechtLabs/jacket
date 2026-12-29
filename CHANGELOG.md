@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/SpechtLabs/jacket/compare/v0.1.0...v0.1.1) (2026-12-29)
+
+
+### Features
+
+* keep songs on the iPod that already sound the same ([#17](https://github.com/SpechtLabs/jacket/issues/17)) ([aa83109](https://github.com/SpechtLabs/jacket/commit/aa8310956ea4303aac693d0b250152c6d5fad773))
+
 ## 0.1.0 (2026-12-29)
 
 
