@@ -34,7 +34,7 @@ import Testing
         m.decide(use: true)
         #expect(m.changeCount == 9)
         m.sync()
-        try #require(await wait(60) { m.latest != nil })
+        try #require(await wait { m.latest != nil })
         #expect(m.latest!.report.added == 9 && m.latest!.report.failures.isEmpty)
         #expect(!backups.isEmpty && !m.latest!.report.backupID.isEmpty)
         #expect(m.syncButton.title == "Up to date" && m.changeCount == 0)
@@ -48,7 +48,7 @@ import Testing
         try #require(await wait { m.changeCount > 0 })
         #expect(Set(m.changeRows.map(\.section)) == [.add, .remove, .update])
         m.sync()
-        try #require(await wait(60) { m.latest != nil })
+        try #require(await wait { m.latest != nil })
         #expect(m.changeCount == 0 && m.pastSyncs.count == 2)
         // The history and the ticks are still there next time.
         let again = await model()
@@ -127,6 +127,17 @@ import Testing
         image.forget()
     }
 
+    @Test func aDiskThatDoesntAnswerIsNotOfferedForSettingUp() async throws {
+        let s = Scratch(), volume = s.folder("ipod"), itunes = try FakePod.make(at: volume).layout.itunes, backend = LiveBackend(home: s.folder("home"), onlyVolume: volume)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: itunes.path)
+        guard case .pod(let pod) = await backend.currentDevice(), case .refused(let why) = pod.problem else { Issue.record("offered"); return }
+        #expect(why.contains("can't tell whether there's music on it"))
+        await #expect(throws: BackupError.unreadable("iPod_Control/iTunes")) { try await backend.setUp(pod, name: "x") }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: itunes.path)
+        guard case .pod(let again) = await backend.currentDevice() else { Issue.record("gone"); return }
+        #expect(again.problem == nil)
+    }
+
     @Test func settingUpIsRefusedWhileMusicFilesAreThere() async throws {
         let pod = try FakePod.make(at: volume)
         try FileManager.default.removeItem(at: pod.layout.database)
@@ -140,7 +151,7 @@ import Testing
         try FakePod.make(at: volume, foreignTracks: 0)
         let m = await model()
         m.sync()
-        try #require(await wait(60) { m.latest != nil })
+        try #require(await wait { m.latest != nil })
         let songs = content(PodLayout(volume: volume).music)
         m.askToForget()
         #expect(m.alert != nil)
@@ -155,7 +166,7 @@ import Testing
         try FakePod.make(at: volume, foreignTracks: 0)
         let m = await model()
         m.sync()
-        try #require(await wait(60) { m.latest != nil })
+        try #require(await wait { m.latest != nil })
         let away = scratch.url.appending(path: "away")
         try FileManager.default.moveItem(at: music, to: away)
         // An empty folder is left behind, as when a server isn't mounted.

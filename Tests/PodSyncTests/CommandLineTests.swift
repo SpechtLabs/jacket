@@ -74,6 +74,45 @@ import TestSupport
         #expect(try cli("nonsense").status == 1); #expect(try cli("sync", volume.path, root.path, "--only", "nothing").status == 1)
     }
 
+    @Test func restoringCanBeUndone() throws {
+        let s = Scratch(), pod = try FakePod.make(at: s.folder("ipod")), l = pod.layout, home = s.url.appending(path: "home"), store = BackupStore(folder: home.appending(path: "Backups"))
+        func restore(_ b: Backup, _ more: String...) throws -> (output: String, status: Int32) {
+            try run(InterruptionTests.cli.path, ["restore", l.volume.path, b.id, "--home", home.path] + more, allowFailure: true)
+        }
+        let good = try DurableFiles.contents(l.database), old = try store.create(of: pod)
+        // Even a damaged database is kept.
+        let broken = [UInt8]("broken".utf8)
+        try DurableFiles.replace(l.database, with: broken)
+        var r = try restore(old)
+        #expect(r.status == 0, "\(r.output)"); #expect(try DurableFiles.contents(l.database) == good)
+        let before = try #require(store.list(for: Sample.guid).first)
+        #expect(before != old); #expect(r.output.contains("backup from before: \(before.id)"))
+        #expect(try DurableFiles.contents(store.location(of: before).appending(path: "files/iPod_Control/iTunes/iTunesDB")) == broken)
+
+        // One that can't be read at all stops it, until someone says that it may go.
+        try DurableFiles.replace(l.database, with: broken)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: l.database.path)
+        r = try restore(old)
+        #expect(r.status == 1); #expect(r.output.contains("nothing was changed")); #expect(r.output.contains("--without-backup"), "\(r.output)")
+        #expect(throws: (any Error).self) { try DurableFiles.contents(l.database) }
+        r = try restore(old, "--without-backup")
+        #expect(r.status == 0, "\(r.output)"); #expect(r.output.contains("Going on without")); #expect(try DurableFiles.contents(l.database) == good)
+        #expect(store.list(for: Sample.guid).count == 2)
+    }
+
+    @Test func aBackupWaitsForASync() throws {
+        let s = Scratch(), pod = try FakePod.make(at: s.folder("ipod")), home = s.url.appending(path: "home"), store = BackupStore(folder: home.appending(path: "Backups"))
+        let lock = try PodLock(Sample.guid, folder: home.appending(path: "Work"))
+        for more in [[], ["--everything"]] {
+            let r = try run(InterruptionTests.cli.path, ["backup", pod.layout.volume.path, "--home", home.path] + more, allowFailure: true)
+            #expect(r.status == 1); #expect(r.output.contains("A sync with this iPod is running"), "\(r.output)")
+        }
+        #expect(store.list(for: Sample.guid).isEmpty)
+        lock.release()
+        let r = try run(InterruptionTests.cli.path, ["backup", pod.layout.volume.path, "--home", home.path], allowFailure: true)
+        #expect(r.status == 0, "\(r.output)"); #expect(store.list(for: Sample.guid).count == 1)
+    }
+
     @Test func ejectingWaitsForASync() throws {
         let s = Scratch(), image = try DiskImage(.hfsPlusJournaled), home = s.url.appending(path: "home"), eject = ["eject", image.volume.path, "--home", home.path]
         try FakePod.make(at: image.volume)

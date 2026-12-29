@@ -165,7 +165,7 @@ import Testing
         try #require(await wait { m.diagnostics.report?.readTest != nil && !m.diagnostics.isBusy })
         #expect(m.diagnostics.report?["disk.unreadable"]?.state == .fine); #expect(m.diagnostics.problem == nil)
         #expect(content(volume) == before)
-        #expect(await wait(5) { (try? PodLock(pod.guid!, folder: home.appending(path: "Work")))?.release() != nil })
+        #expect(await wait { (try? PodLock(pod.guid!, folder: home.appending(path: "Work")))?.release() != nil })
     }
 }
 

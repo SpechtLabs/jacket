@@ -141,6 +141,7 @@ public struct LiveBackend: Backend {
         case nil: if out.state == nil { out.problem = .unreadable }
         case GateError.noDatabase?: out.problem = pod.isBlank ? .blank : .needsSetup
         case GateError.unreadableDatabase?: out.problem = .unreadable
+        case GateError.unreadable?: out.problem = .refused(Wording.gate(refusal!))
         case let error as GateError where error == .unfinishedReplacement: out.problem = .refused(Wording.gate(error))
         // Not "can't be read": there is none yet.
         case GateError.needsFinderSetup?: out.problem = .refused(pod.isBlank ? Wording.blankElsewhere : Wording.gate(refusal!))

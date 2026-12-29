@@ -17,6 +17,8 @@ public enum GateError: Error, Equatable, Sendable {
     /// There's no database, and on this model jacket doesn't make the first one: it could compare it with nothing.
     case needsFinderSetup
     case unreadableDatabase(String)
+    /// The disk didn't say what's at this path. That's not the same as nothing being there.
+    case unreadable(String)
     /// The database is signed in a way only other models use.
     case unsupportedSignature(Int)
     /// The database's signature doesn't belong to this GUID, so ours wouldn't be accepted either.
@@ -67,7 +69,7 @@ public struct WriteAccess: Sendable {
 
     private static func check(_ pod: Pod, finishing: Bool = false) throws -> (FireWireGUID, PodCapabilities, [UInt8]) {
         let (guid, capabilities) = try checkDevice(pod), signature = capabilities.signature
-        if !FileManager.default.fileExists(atPath: pod.layout.database.path) {
+        if try !answer({ try DurableFiles.exists(pod.layout.database) }) {
             do { try finishReplacement(pod, guid, signature, isAllowed: finishing) } catch GateError.noDatabase where capabilities.isExperimental { throw GateError.needsFinderSetup }
         }
         let bytes = try DurableFiles.contents(pod.layout.database)
@@ -88,11 +90,32 @@ public struct WriteAccess: Sendable {
     /// flushed, still has its temporary name.
     private static func finishReplacement(_ pod: Pod, _ guid: FireWireGUID, _ signature: PodCapabilities.Signature, isAllowed: Bool) throws {
         let database = pod.layout.database, waiting = database.appendingPathExtension("jacket-tmp")
-        guard let bytes = try? DurableFiles.contents(waiting), (try? MusicDatabase(parsing: bytes)) != nil,
+        guard try answer({ try DurableFiles.exists(waiting) }) else { throw GateError.noDatabase }
+        let bytes = try answer { try DurableFiles.contents(waiting) }
+        guard (try? MusicDatabase(parsing: bytes)) != nil,
               (try? signature.isValid(on: bytes, for: guid)) == true else { throw GateError.noDatabase }
         guard isAllowed else { throw GateError.unfinishedReplacement }
         guard rename(waiting.path, database.path) == 0 else { throw FileError("rename", database.path) }
         try DurableFiles.flushDrive(database.deletingLastPathComponent())
+    }
+
+    /// Turns a disk's failure to answer into a refusal.
+    private static func answer<T>(_ look: () throws -> T) throws -> T {
+        do { return try look() } catch let e as FileError { throw GateError.unreadable(e.path) }
+    }
+
+    /// Whether there's a file in this folder or below. One that can't be read may well hold songs, so that throws.
+    private static func hasFiles(_ folder: URL) throws -> Bool {
+        var pending = [folder]
+        while let folder = pending.popLast() {
+            for name in try DurableFiles.names(in: folder) ?? [] {
+                let url = folder.appending(path: name)
+                var s = stat()
+                guard lstat(url.path, &s) == 0 else { throw FileError("look at", url.path) }
+                if s.st_mode & S_IFMT == S_IFDIR { pending.append(url) } else if s.st_mode & S_IFMT == S_IFREG, !name.hasPrefix(".") { return true }
+            }
+        }
+        return false
     }
 
     private static func checkDevice(_ pod: Pod) throws -> (FireWireGUID, PodCapabilities) {
@@ -102,24 +125,28 @@ public struct WriteAccess: Sendable {
         return (guid, capabilities)
     }
 
-    /// Sets up an iPod that has no music: makes the folders and a signed, empty database. Refuses if there is any
-    /// track in a database or any file in the music folder, and on every model but the classic. Call it while holding the iPod's lock.
-    public static func initializing(_ pod: Pod, named name: String) throws -> WriteAccess {
+    /// Throws what `initializing` would refuse this iPod for, whatever is on its disk: its model, no GUID, a read-only volume.
+    public static func checkSettingUp(_ pod: Pod) throws { _ = try deviceToSetUp(pod) }
+
+    private static func deviceToSetUp(_ pod: Pod) throws -> FireWireGUID {
         let (guid, capabilities) = try checkDevice(pod)
         guard !capabilities.isExperimental else { throw GateError.needsFinderSetup }
-        let files = FileManager.default, layout = pod.layout
-        if files.fileExists(atPath: layout.database.path) {
-            let bytes = try DurableFiles.contents(layout.database)
+        return guid
+    }
+
+    /// Sets up an iPod that has no music: makes the folders and a signed, empty database. Refuses if there is any
+    /// track in a database or any file in the music folder, if it can't tell because the disk
+    /// doesn't answer, and on every model but the classic. Call it while holding the iPod's lock.
+    public static func initializing(_ pod: Pod, named name: String) throws -> WriteAccess {
+        let guid = try deviceToSetUp(pod), files = FileManager.default, layout = pod.layout
+        if try answer({ try DurableFiles.exists(layout.database) }) {
+            let bytes = try answer { try DurableFiles.contents(layout.database) }
             if !bytes.isEmpty {
                 guard let old = try? MusicDatabase(parsing: bytes) else { throw GateError.unreadableDatabase("an existing database can't be read") }
                 guard old.tracks.isEmpty else { throw GateError.notEmpty }
             }
         }
-        if let walk = files.enumerator(at: layout.music, includingPropertiesForKeys: [.isRegularFileKey]) {
-            for case let url as URL in walk where !url.lastPathComponent.hasPrefix(".") {
-                if (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { throw GateError.notEmpty }
-            }
-        }
+        if try answer({ try hasFiles(layout.music) }) { throw GateError.notEmpty }
         for folder in [layout.itunes, layout.artwork, layout.device, layout.jacket] + (0..<50).map({ layout.music.appending(path: $0 < 10 ? "F0\($0)" : "F\($0)") }) {
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
         }
