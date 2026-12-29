@@ -50,4 +50,6 @@ jacket writes down the names of new files before it creates them. After an inter
 
 The tests build an iPod as a disk image and kill the program at each of the 93 steps of a sync, on both file systems that iPods use. Each time the disk is mounted again and has to hold a valid signature and every song its database mentions. The next sync has to end in the same state as one that nobody interrupted.
 
+That's for the classic. The other models write the same way, apart from covers: the fifth-generation iPod and the second mini go through every step too, the rest through a sample.
+
 A disk image isn't an iPod. It can't show how the drive behaves when it loses power with data in its own cache, and it can't play a song.

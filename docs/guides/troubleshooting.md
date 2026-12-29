@@ -8,7 +8,7 @@ permalink: /guides/troubleshooting/
 
 ## jacket doesn't see the iPod
 
-- Is it an iPod classic? Nothing else works, see [Which iPods](../reference/ipods.md).
+- Is it one that works? See [Which iPods](../reference/ipods.md).
 - Does Finder show it as a disk? If not, select the iPod in Finder and tick **Enable disk use**.
 - Did you refuse access? Look in **System Settings > Privacy & Security > Files & Folders**.
 - Try another cable. Many cables only charge.
@@ -23,7 +23,8 @@ Before the first change, jacket reads the iPod's database and writes it again in
 | The signature doesn't match | Another program wrote a database for a different iPod. Let Finder sync it once |
 | The database holds something jacket would change by accident | jacket doesn't know a part of it. [Open an issue](https://github.com/SpechtLabs/jacket/issues/new); this is how jacket learns |
 | The iPod is mounted read-only | The disk may be damaged. Check it in Disk Utility |
-| There's no music database, or the disk is empty | The iPod was erased or restored. Choose **Set Up This iPod**; that removes nothing |
+| There's no music database, or the disk is empty | The iPod was erased or restored. On a classic, choose **Set Up This iPod**; that removes nothing. Set up any other model in the Finder first |
+| jacket can't tell which model this is | The USB product number and the model number on the disk don't match, or the model is new to jacket. [Open an issue](https://github.com/SpechtLabs/jacket/issues/new) with what `jacket-cli ipods` prints, without the GUID |
 
 In all of these cases nothing on the iPod has changed.
 

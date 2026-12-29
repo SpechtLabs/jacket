@@ -5,7 +5,7 @@ import { plumeTheme } from "vuepress-theme-plume";
 
 import { menu } from "./sections";
 
-const description = "Puts your own music library on an iPod classic. A Mac app, without Finder or Music.";
+const description = "Puts your own music library on an iPod. A Mac app, without Finder or Music.";
 
 export default defineUserConfig({
   base: "/",

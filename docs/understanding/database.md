@@ -10,13 +10,13 @@ Copying songs to an iPod isn't enough. It never looks at the files; it reads one
 
 ## The signature
 
-From 2007 on, Apple protected that database with a checksum. It's calculated from the content and the iPod's own serial number, its FireWire GUID. If it's wrong, the iPod says it has no music.
+Starting with the classic and the third nano in 2007, Apple protected that database with a checksum. Older iPods don't check one. It's calculated from the content and the iPod's own serial number, its FireWire GUID. If it's wrong, the iPod says it has no music.
 
 People worked out the calculation long ago. jacket follows the steps from [libgpod](https://sourceforge.net/projects/gtkpod/), the library behind many Linux players, and writes the code anew in Swift.
 
 ## Why not simply use libgpod?
 
-It's written in C, depends on GLib, and nobody has maintained it for years. jacket uses it as a referee instead: the tests let libgpod read what jacket wrote and the other way round, and compare about 45 fields per song, the playlists and the pixels of the covers.
+It's written in C, depends on GLib, and nobody has maintained it for years. jacket uses it as a referee instead: the tests let libgpod read what jacket wrote and the other way round, and compare about 45 fields per song, the playlists and the pixels of the covers. They do that for every model jacket writes to.
 
 ## What jacket keeps
 
