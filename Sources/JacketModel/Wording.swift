@@ -167,6 +167,10 @@ public enum Wording {
         return isAlone ? name : name + (finish.year.map { ", \($0)" } ?? "")
     }
 
+    static func unsupported(_ model: PodModel) -> String {
+        (model.generation == .unknown ? "jacket doesn't know this model, so it doesn't write to it." : model.generation.refusal) + " Nothing on it changes, and its songs stay as they are."
+    }
+
     // MARK: Problems
 
     static func gate(_ e: any Error) -> String {
@@ -189,7 +193,7 @@ public enum Wording {
     static func sync(_ e: any Error) -> String {
         switch e {
         case SyncError.needsConsent: "jacket was never tried on this model, and you haven't agreed to it yet."
-        case SyncError.alreadyRunning: "Another sync with this iPod, or a test of its disk, is running."
+        case SyncError.alreadyRunning: "A sync with this iPod is running, or jacket is testing its disk. Try again when that's over."
         case SyncError.planOutdated, GateError.changedSinceCheck: "The iPod changed since jacket looked at it. The list below is up to date now; sync again."
         case SyncError.databaseChangedByOthers: "Another app, probably Finder or Music, changed the iPod's music database. jacket stopped without overwriting it."
         case SyncError.tooMuchSelected(let n): "The selection is \(size(n)) too large."

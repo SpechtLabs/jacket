@@ -1,6 +1,7 @@
 import Foundation
 @testable import JacketModel
 import PodDevice
+import PodDiagnostics
 import PodSync
 import Testing
 import TestSupport
@@ -44,7 +45,7 @@ import TestSupport
 
     @Test(arguments: [("C031", "signature that jacket can't make"), ("A947", "removing the songs"), ("8541", "FireWire")]) func saysWhyNot(_ number: String, _ why: String) async throws {
         let m = try await model(number)
-        #expect(await wait { m.podPage.kind == .refused })
+        #expect(await wait { m.podPage.kind == .unsupported })
         #expect(m.podPage.text.contains(why) && !m.syncButton.isEnabled)
     }
 
@@ -56,5 +57,19 @@ import TestSupport
         let m = try await model("B261")
         #expect(await wait { m.podPage.kind == .refused })
         #expect(m.podPage.text.contains("Set the iPod up in the Finder"))
+    }
+
+    /// The page, the demo and Diagnostics all say what the gate goes by.
+    @Test(arguments: [DemoScene.experimental, .unsupported, .selection]) func everyPartSaysTheSame(scene: DemoScene) async throws {
+        let backend = DemoBackend(scene), m = DemoBackend.model(scene)
+        m.start()
+        try #require(await wait { m.libraryState == .ready && m.connectedPod != nil })
+        let pod = try #require(m.connectedPod), sync = Report(try await backend.gather(pod) { _ in })["identity.sync"]
+        switch scene {
+        case .experimental: #expect(m.podPage.kind == .experimental && sync?.value == "experimental")
+        case .unsupported: #expect(m.podPage.kind == .unsupported && sync?.value == "not possible"); #expect(m.podPage.text.hasPrefix(pod.model.generation.refusal) && sync?.meaning.hasPrefix(pod.model.generation.refusal) == true)
+        default: #expect(m.podPage.kind == .pending && sync == nil)
+        }
+        #expect(m.podPage.kind == .unsupported || pod.model.generation.capabilities != nil)
     }
 }

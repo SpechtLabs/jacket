@@ -7,7 +7,7 @@ public enum PodConnection: Sendable, Equatable {
     case none
     /// An iPod is on the bus but its disk isn't mounted: disk use is off, or it's still starting.
     case attachedWithoutDisk(USBIdentity)
-    /// The disk of an iPod classic is mounted, but it has no `iPod_Control` folder: freshly restored or erased.
+    /// The disk of an iPod is mounted, but it has no `iPod_Control` folder: freshly restored or erased.
     case blank(Pod)
     case connected(Pod)
 

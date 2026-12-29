@@ -1,6 +1,8 @@
 #if DEBUG
 import AppKit
 import JacketModel
+import PodDevice
+import SwiftUI
 
 /// Pictures of the demo's own windows, for the documentation. The system lets an app look at its own windows without
 /// the right to record the screen.
@@ -16,6 +18,13 @@ import JacketModel
 
     static func run(_ file: URL, model: AppModel, window state: WindowState) async {
         let a = CommandLine.arguments
+        if a.contains("--sheet") {
+            let sheet = LookSheet().environment(model).environment(\.colorScheme, a.contains("dark") ? .dark : .light)
+            let renderer = ImageRenderer(content: sheet)
+            renderer.scale = 2
+            if let image = renderer.cgImage { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: file) }
+            exit(0)
+        }
         func value(_ name: String) -> String? { a.firstIndex(of: name).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
         if let size = value("--size")?.split(separator: "x").compactMap({ Double($0) }), size.count == 2 { Quiet.mainWindow?.setContentSize(NSSize(width: size[0], height: size[1])) }
         if let name = value("--select"), let album = model.catalog.artists.flatMap(\.albums).first(where: { $0.title == name }) { model.selectedRows = [album.id] }
@@ -48,6 +57,28 @@ import JacketModel
         guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
         // Only this window (8), without its shadow (1), at full resolution (8).
         return unsafeBitCast(f, to: Take.self)(.null, 8, UInt32(w.windowNumber), 1 | 8)?.takeRetainedValue()
+    }
+}
+
+/// Every iPod in every colour, for looking at them side by side: `--demo past --capture sheet.png --sheet`.
+private struct LookSheet: View {
+    @Environment(\.colorScheme) private var scheme
+    private let all = PodModel.Generation.allCases.filter { $0.candidates == [$0] }.flatMap { g in g.finishes.map { (g, $0) } }
+    var body: some View {
+        let columns = 12
+        Grid(horizontalSpacing: 14, verticalSpacing: 22) {
+            ForEach(0..<(all.count + columns - 1) / columns, id: \.self) { row in
+                GridRow(alignment: .bottom) {
+                    ForEach(all.indices.filter { $0 / columns == row }, id: \.self) { i in
+                        let (generation, finish) = all[i], look = PodLook(generation, finish)
+                        VStack(spacing: 10) {
+                            PodDrawing(look: look, scale: look.scale(fitting: 260)) { PodScreen(size: look.canvas) }
+                            Text(PodModel(generation).name.replacing(" (", with: "\n(") + "\n" + Wording.finish(finish, among: generation.finishes)).font(.system(size: 11)).multilineTextAlignment(.center).fixedSize().foregroundStyle(scheme == .dark ? .white : .black)
+                        }.frame(width: 180)
+                    }
+                }
+            }
+        }.padding(24).fixedSize().background(scheme == .dark ? Color(white: 0.12) : .white)
     }
 }
 #endif

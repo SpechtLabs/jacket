@@ -67,12 +67,16 @@ public struct PodModel: Sendable, Hashable, Codable {
     public var family: Family { generation.family }
     public var colour: Colour? { finish?.colour }
 
-    /// "nano4", "nano4 blue" or "nano7 blue 2015": a generation and a colour, for the demo. The colour must have been sold.
+    /// "nano4", "nano4 blue" or "nano7 blue 2015": a generation and a colour, for the demo. The colour must have been
+    /// sold; without a year it's the first of that name.
     public init?(description: String) {
         let words = description.split(separator: " ", maxSplits: 1).map(String.init)
         guard let generation = words.first.flatMap(Generation.init) else { return nil }
-        let finish = words.count > 1 ? Finish(description: words[1]) : nil
-        guard words.count == 1 || finish.map(generation.finishes.contains) == true else { return nil }
+        var finish: Finish?
+        if words.count > 1 {
+            guard let wanted = Finish(description: words[1]), let sold = generation.finishes.first(where: { $0 == wanted || wanted.year == nil && $0.colour == wanted.colour }) else { return nil }
+            finish = sold
+        }
         self.init(generation, finish, source: finish == nil ? .usb : .orderNumber)
     }
 

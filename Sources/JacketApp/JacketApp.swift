@@ -55,6 +55,7 @@ struct JacketApp: App {
         UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
         let a = CommandLine.arguments
         if a.contains("--scenes") { print(DemoScene.allCases.map(\.rawValue).joined(separator: "\n")); exit(0) }
+        if a.contains("--ipods") { print(PodModel.Generation.allCases.filter { $0.candidates == [$0] }.map(\.rawValue).joined(separator: "\n")); exit(0) }
         func value(_ name: String) -> String? { a.firstIndex(of: name).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
         appearance = switch value("--appearance") { case "dark": NSAppearance(named: .darkAqua); case "light": NSAppearance(named: .aqua); default: nil }
         isCheck = a.contains("--demo") && a.contains("--check")
@@ -68,7 +69,7 @@ struct JacketApp: App {
         } else {
             scene = nil
             LiveBackend.leaveNoAccessDates()
-            model = AppModel(backend: LiveBackend(home: AppModel.standardHome, serialNumber: LiveBackend.askForSerialNumber), preferences: Preferences(), home: AppModel.standardHome)
+            model = AppModel(backend: LiveBackend(home: AppModel.standardHome), preferences: Preferences(), home: AppModel.standardHome)
         }
     }
 }

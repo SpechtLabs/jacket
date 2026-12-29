@@ -70,7 +70,10 @@ public enum LibraryState: Sendable, Equatable {
     private var startFresh = false
     /// Counts changes to the answers kept in the preferences, which aren't observed.
     private var answers = 0
-    private var ejectedID: String?
+    private var ejected: ConnectedPod?
+    private var ejectedID: String? { ejected?.id }
+    /// On the cable, but without a disk so far.
+    private var attached: AttachedPod?
     private var ejectProblem: (title: String, text: String)?
     private var syncProblem: String?
     private var podProblem: String?
@@ -90,7 +93,16 @@ public enum LibraryState: Sendable, Equatable {
         if let data = try? Data(contentsOf: ticksFile), let t = try? JSONDecoder().decode(Ticks.self, from: data) { ticks = t }
         if let data = try? Data(contentsOf: historyFile), let h = try? JSONDecoder().decode([PastSync].self, from: data) { pastSyncs = h }
         podState = states.all().first
+        diagnostics.onFacts = { [weak self] facts in
+            guard let self else { return }
+            models.remember(facts)
+            knownModels = models.all
+        }
+        knownModels = models.all
     }
+    private var models: ModelStore { ModelStore(home: home) }
+    /// What a diagnosis found out about iPods that have no order number on file, by GUID.
+    private var knownModels: [String: PodModel] = [:]
 
     public static var standardHome: URL { URL.applicationSupportDirectory.appending(path: "jacket", directoryHint: .isDirectory) }
     private var ticksFile: URL { home.appending(path: "ticks.json") }
@@ -296,9 +308,10 @@ public enum LibraryState: Sendable, Equatable {
 
     // MARK: Device
 
+    private var isWithoutDisk: Bool { if case .withoutDisk = device { true } else { false } }
     public var connectedPod: ConnectedPod? { if case .pod(let p) = device { p } else { nil } }
-    public var podName: String { connectedPod?.name ?? podState?.name ?? "No iPod" }
-    private var podID: String? { connectedPod?.id ?? podState?.guid?.description }
+    public var podName: String { connectedPod?.name ?? ejected?.name ?? podState?.name ?? "No iPod" }
+    private var podID: String? { connectedPod?.id ?? ejected?.id ?? attached?.id ?? podState?.guid?.description }
     /// The next sync deletes the music from elsewhere. Can be taken back until it has.
     public var isErasing: Bool { startFresh && connectedPod != nil }
     /// Whether the person still has to say that the Finder doesn't sync this iPod.
@@ -323,10 +336,11 @@ public enum LibraryState: Sendable, Equatable {
         guard !isSyncing else { return }
         lateDevice?.cancel()
         isMounting = false
-        if case .withoutDisk = new, ejectedID == nil, device != .withoutDisk {
+        if case .withoutDisk(let pod) = new, ejectedID == nil, !isWithoutDisk {
+            attached = pod
             // Right after plugging in, the disk needs a moment.
             isMounting = true
-            lateDevice = Task { [weak self, mountPatience] in try? await Task.sleep(for: mountPatience); if !Task.isCancelled { self?.settle(.withoutDisk) } }
+            lateDevice = Task { [weak self, mountPatience] in try? await Task.sleep(for: mountPatience); if !Task.isCancelled { self?.settle(new) } }
             return
         }
         settle(new)
@@ -337,10 +351,16 @@ public enum LibraryState: Sendable, Equatable {
         device = new
         isMounting = false
         switch new {
-        case .none: ejectedID = nil; ejectProblem = nil; podProblem = nil
-        case .withoutDisk: break
+        case .none:
+            // The last iPod may have been one that jacket keeps nothing about.
+            if podState == nil { podState = states.all().first }
+            attached = nil; ejected = nil; ejectProblem = nil; podProblem = nil
+        case .withoutDisk(let pod): attached = pod
         case .pod(let p):
-            if p.id != before { ejectedID = nil; ejectProblem = nil; startFresh = false; latest = nil; syncProblem = nil; podProblem = nil }
+            // The command-line tool may have asked it since.
+            knownModels = models.all
+            attached = nil
+            if p.id != before { ejected = nil; ejectProblem = nil; startFresh = false; latest = nil; syncProblem = nil; podProblem = nil }
             podState = p.state
             if let s = p.state { try? states.save(s) }
             if p.id != before {
@@ -350,10 +370,10 @@ public enum LibraryState: Sendable, Equatable {
         }
         diagnostics.connected(connectedPod)
         refresh()
-        diagnose()
     }
 
-    /// Looks at the iPod's health if the page about it is open and there's something new to look at.
+    /// Looks at the iPod's health when somebody opens the page about it. Connecting an iPod isn't enough, even with the page
+    /// open: a diagnosis sends the iPod a request, and that's for the person to start.
     private func diagnose() { if screen == .diagnostics, !isSyncing, !isBusy, !isEjecting { diagnostics.lookIfNeeded() } }
     public var canTest: Bool { connectedPod != nil && !isSyncing && !isBusy && !isEjecting && !diagnostics.isBusy }
     public func checkHealthAgain() { if canTest { diagnostics.look() } }
@@ -389,7 +409,16 @@ public enum LibraryState: Sendable, Equatable {
     // MARK: Which iPod it is
 
     /// The iPod that's connected, or the last known one.
-    public var podModel: PodModel { connectedPod?.model ?? podState?.model ?? .unknown }
+    public var podModel: PodModel {
+        if let pod = connectedPod ?? ejected { return known(pod.model, pod.id) }
+        if let attached, attached.id != podState?.guid?.description { return known(attached.model, attached.id) }
+        return known(podState?.model ?? .unknown, podState?.guid?.description)
+    }
+    /// Adds what an earlier diagnosis found out, unless what's on file already says more or something else.
+    private func known(_ model: PodModel, _ id: String?) -> PodModel {
+        guard model.finish == nil, let k = id.flatMap({ knownModels[$0] }), model.generation == .unknown || model.generation.candidates.contains(k.generation) else { return model }
+        return k
+    }
 
     /// The case colour to draw. Nil if it isn't known; then the plain one is drawn.
     public var podFinish: PodModel.Finish? {
@@ -404,9 +433,16 @@ public enum LibraryState: Sendable, Equatable {
     public var finishChoices: [PodModel.Finish] {
         let model = podModel
         guard podID != nil, model.finish == nil || model.source != .orderNumber else { return [] }
-        let all = model.generation.finishes
+        // Of colours that look alike in two years, one is enough.
+        var all: [PodModel.Finish] = [], looks: [PodLook] = []
+        for f in model.generation.finishes {
+            let look = PodLook(model.generation, f)
+            if !looks.contains(look) { all.append(f); looks.append(look) }
+        }
         return all.count > 1 ? all : []
     }
+    /// Whether the iPod is drawn in this colour because it's known, guessed or chosen.
+    public func isDrawn(in finish: PodModel.Finish) -> Bool { podFinish.map { PodLook(podModel.generation, $0) == PodLook(podModel.generation, finish) } ?? false }
     /// Remembers the colour for this iPod. Nil goes back to what jacket found out by itself.
     public func choose(finish: PodModel.Finish?) {
         guard let id = podID else { return }
@@ -552,7 +588,7 @@ public enum LibraryState: Sendable, Equatable {
         ejectProblem = nil
         do {
             try await backend.eject(pod)
-            ejectedID = pod.id
+            ejected = pod
             device = .none
             diagnostics.connected(nil)
             refresh()
@@ -637,6 +673,7 @@ public enum LibraryState: Sendable, Equatable {
             case .needsSetup: out.append(Note("setup", .info, "This iPod has no music database yet", "jacket can set it up. That adds folders and an empty database and removes nothing.", [.setUpPod]))
             case .blank: out.append(Note("setup", .info, "This iPod's disk is empty", Wording.blank, [.setUpPod]))
             case .unreadable: out.append(Note("unreadable", .warning, "jacket can't read this iPod's music database", "It may be damaged. jacket won't write to the iPod in this state.", [.showPodInFinder, .checkPod]))
+            case .unsupported: out.append(Note("unsupported", .info, "jacket can't sync this iPod", Wording.unsupported(pod.model)))
             case .refused(let why): out.append(Note("refused", .warning, "jacket won't write to this iPod", why, [.checkPod]))
             case nil:
                 if needsConsent, plan?.isEmpty == false { out.append(Note("experimental", .info, Wording.experimentalTitle, Wording.experimental(pod.state?.modelName), [.tryExperimental])) }
@@ -666,7 +703,7 @@ public enum LibraryState: Sendable, Equatable {
             out.append(Note("problems", .warning, "\(Wording.count(n, "file")) in your library can't be read", library!.problems.prefix(3).map { ($0.path as NSString).lastPathComponent }.joined(separator: ", ") + (n > 3 ? " and \(n - 3) more" : "") + ". jacket leaves \(n == 1 ? "it" : "them") out.", [.dismiss("problems")]))
         }
         // The iPod's own page says these itself.
-        return screen == .pod ? out.filter { !["disk", "setup", "unreadable", "refused", "alone", "finder", "experimental"].contains($0.id) && ($0.id != "erase" || podPage.kind != .erasing) } : out
+        return screen == .pod ? out.filter { !["disk", "setup", "unreadable", "refused", "unsupported", "alone", "finder", "experimental"].contains($0.id) && ($0.id != "erase" || podPage.kind != .erasing) } : out
     }
     private var dismissed: Set<String> = []
 

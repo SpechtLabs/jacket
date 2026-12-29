@@ -12,6 +12,8 @@ public enum PodProblem: Sendable, Equatable {
     /// The disk is empty: not even the iPod's folders are there, as after erasing. jacket can make them too.
     case blank
     case unreadable
+    /// The gate doesn't let jacket write to this model.
+    case unsupported
     /// The gate said no; the text says why.
     case refused(String)
 }
@@ -34,10 +36,18 @@ public struct ConnectedPod: Sendable, Equatable {
     }
 }
 
+/// An iPod on the cable whose disk can't be seen.
+public struct AttachedPod: Sendable, Equatable {
+    /// The same as ``ConnectedPod/id`` once its disk is there, if the device gives it.
+    public var id: String?
+    public var model: PodModel
+    public init(id: String? = nil, model: PodModel = .unknown) { self.id = id; self.model = model }
+}
+
 public enum Device: Sendable, Equatable {
     case none
     /// On the cable, but its disk can't be seen.
-    case withoutDisk
+    case withoutDisk(AttachedPod)
     case pod(ConnectedPod)
 }
 
@@ -63,15 +73,15 @@ public protocol Backend: Sendable {
 /// The real thing. Every write goes through ``WriteAccess`` and after a backup.
 public struct LiveBackend: Backend {
     public let isDemo = false
-    private let home: URL
+    let home: URL
     /// For tests: a folder that plays the iPod. Real iPods aren't looked for then.
     private let onlyVolume: URL?
 
-    /// Asks the iPod with this volume for Apple's serial number. It gives away the colour when no order number is on file.
-    private let serialNumber: @Sendable (URL) -> String?
+    /// The one request jacket sends to an iPod, and only for a diagnosis. Never when one is connected.
+    let ask: @Sendable (URL) -> Lookup<SysInfo>
 
-    public init(home: URL, onlyVolume: URL? = nil, serialNumber: @escaping @Sendable (URL) -> String? = { _ in nil }) {
-        self.home = home; self.onlyVolume = onlyVolume; self.serialNumber = serialNumber
+    public init(home: URL, onlyVolume: URL? = nil, ask: @escaping @Sendable (URL) -> Lookup<SysInfo> = Facts.askThePod) {
+        self.home = home; self.onlyVolume = onlyVolume; self.ask = ask
     }
 
     private var backups: BackupStore { BackupStore(folder: home.appending(path: "Backups", directoryHint: .isDirectory)) }
@@ -105,7 +115,7 @@ public struct LiveBackend: Backend {
     func device(_ connection: PodConnection) -> Device {
         switch connection {
         case .none: .none
-        case .attachedWithoutDisk: .withoutDisk
+        case .attachedWithoutDisk(let usb): .withoutDisk(AttachedPod(id: usb.serialNumber.flatMap(FireWireGUID.init)?.description, model: .identify(usbProduct: usb.productID)))
         case .connected(let pod), .blank(let pod): look(pod)
         }
     }
@@ -113,12 +123,14 @@ public struct LiveBackend: Backend {
     /// Tries the gate and reads the iPod.
     private func look(_ pod: Pod) -> Device {
         var out = ConnectedPod(id: pod.id, name: pod.volumeName, volume: pod.layout.volume, state: nil, model: pod.model, finderMaySync: pod.usb != nil)
-        if out.model.finish == nil, let usb = pod.usb, usb.isIPod, let serial = serialNumber(pod.layout.volume) {
-            out.model = PodModel.identify(usbProduct: usb.productID, orderNumber: pod.modelNumber, serialNumber: serial)
-        }
         // The gate comes first: it may finish a replacement of the database that a power cut stopped.
         var refusal: (any Error)?
         do { _ = try WriteAccess.checking(pod) } catch { refusal = error }
+        // Whether a model is supported is for the gate alone to say. Other iPods are only named.
+        switch refusal {
+        case GateError.unsupportedModel?, GateError.unsupportedGeneration?: out.problem = .unsupported; out.finderMaySync = false; return .pod(out)
+        default: break
+        }
         if FileManager.default.fileExists(atPath: pod.layout.database.path) {
             out.state = try? PodState(reading: pod)
             out.state?.model = out.model
@@ -129,8 +141,8 @@ public struct LiveBackend: Backend {
         case nil: if out.state == nil { out.problem = .unreadable }
         case GateError.noDatabase?: out.problem = pod.isBlank ? .blank : .needsSetup
         case GateError.unreadableDatabase?: out.problem = .unreadable
-        // Says more than a database that can't be read: these models have none that jacket could read.
-        case GateError.unsupportedModel?, GateError.unsupportedGeneration?, GateError.needsFinderSetup?: out.problem = .refused(Wording.gate(refusal!))
+        // Not "can't be read": there is none yet.
+        case GateError.needsFinderSetup?: out.problem = .refused(Wording.gate(refusal!))
         case let error?: out.problem = out.state == nil ? .unreadable : .refused(Wording.gate(error))
         }
         return .pod(out)

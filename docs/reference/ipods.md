@@ -28,6 +28,8 @@ Before the first write, jacket has to rebuild the iPod's own database byte for b
 
 An iPod with a flash card in place of the disk works like the model it's in. *Mac OS Extended* and *FAT32* are both fine.
 
+jacket recognises every iPod with a click wheel, every mini, nano and shuffle, and the ones before them. It draws the one you connect in its own shape and colour, also if it can't sync it. If an iPod has no note about its colour on its disk, you can pick it under the drawing. Or open [Diagnostics](../guides/diagnose.md) once: that asks the iPod for its serial number, which gives the colour away, and jacket remembers it.
+
 If an experimental iPod has no music database, set it up in the Finder first. jacket creates a database from nothing only on a classic, because on other models it couldn't compare its work with the iPod's own.
 
 ## What differs

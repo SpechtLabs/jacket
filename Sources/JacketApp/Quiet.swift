@@ -55,6 +55,12 @@ import SwiftUI
         try? await Task.sleep(for: .seconds(1))
         guard let main = mainWindow else { fail("no window") }
         guard let view = main.contentView, view.frame.width >= 860, view.frame.height >= 520 else { fail("the window is empty or too small") }
+        // With another iPod only the pages that show it matter; the others are the same as without.
+        if CommandLine.arguments.contains("--ipod") {
+            for screen in [Screen.changes, .pod] { model.show(screen); await pause() }
+            print("ok")
+            exit(0)
+        }
         for screen in Screen.allCases {
             model.show(screen)
             await pause()

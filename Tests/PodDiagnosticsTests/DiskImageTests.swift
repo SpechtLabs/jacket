@@ -167,8 +167,11 @@ import TestSupport
         let s = Scratch(), volume = s.folder("ipod"), home = s.url.appending(path: "home")
         try FakePod.make(at: volume)
         let lock = try PodLock(Sample.guid, folder: home.appending(path: "Work"))
-        let r = try run(Self.cli.path, ["diagnose", volume.path, "--read-test", "quick", "--home", home.path], allowFailure: true)
-        #expect(r.status == 1); #expect(r.output.contains("is running"))
+        for test in [[], ["--read-test", "quick"]] {
+            let r = try run(Self.cli.path, ["diagnose", volume.path, "--home", home.path] + test, allowFailure: true)
+            // It stops before it has looked at anything.
+            #expect(r.status == 1); #expect(r.output.contains("A sync with this iPod is running")); #expect(!r.output.contains("Asking the iPod"))
+        }
         lock.release()
         #expect(try run(Self.cli.path, ["diagnose", volume.path, "--read-test", "quick", "--home", home.path], allowFailure: true).status == 0)
     }
