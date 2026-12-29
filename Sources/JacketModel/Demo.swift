@@ -37,7 +37,7 @@ public final class DemoBackend: Backend, @unchecked Sendable {
     /// `model` is the iPod to pretend; by default it's a classic, black if it's a guest.
     public init(_ scene: DemoScene = .selection, model: PodModel? = nil, pace: Duration = .milliseconds(150), now: Date = .now) {
         self.scene = scene; self.pace = pace
-        self.model = model ?? PodModel(orderNumber: scene == .unknownPod || scene == .erasing ? "MB565" : "MC293")!
+        self.model = model ?? (scene == .littleKnown ? .identify(usbProduct: 0x1261) : nil) ?? PodModel(orderNumber: scene == .unknownPod || scene == .erasing ? "MB565" : "MC293")!
         library = Self.makeLibrary()
         var pod = Self.makePod(library, now: now)
         pod.model = self.model; pod.modelName = self.model.name

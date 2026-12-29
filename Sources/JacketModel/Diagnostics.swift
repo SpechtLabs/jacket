@@ -172,6 +172,9 @@ extension LiveBackend {
         return LockedTest(ReadTest(plan, reader: UncachedReader(volume: volume)) { DiskRegistry(behind: volume)?.counters }, lock)
     }
 
+    /// Apple's serial number from the iPod itself, or nil after a second and a half.
+    public static let askForSerialNumber: @Sendable (URL) -> String? = { DiskRegistry.serialNumber(behind: $0) }
+
     /// Reading a file leaves a date on the iPod's disk otherwise.
     public static func leaveNoAccessDates() { DiskThread.leaveNoAccessDatesAnywhere() }
 }

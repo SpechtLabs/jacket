@@ -1,37 +1,27 @@
 import Foundation
+import PodDevice
 
-/// What Apple sold as "iPod classic".
-public struct ClassicModel: Sendable, Hashable {
-    /// Order number without its first letter.
-    public var order: String
-    public var year: Int, gigabytes: Int, isBlack: Bool
-    /// "Up to" hours of music, from Apple's technical specifications.
-    public var hoursOfMusic: Int
-
-    public var name: String { "iPod classic \(gigabytes) GB (\(year == 2009 ? "late 2009" : String(year)))" }
-
-    public static let all: [ClassicModel] = [
-        .init(order: "B029", year: 2007, gigabytes: 80, isBlack: false, hoursOfMusic: 30),
-        .init(order: "B147", year: 2007, gigabytes: 80, isBlack: true, hoursOfMusic: 30),
-        .init(order: "B145", year: 2007, gigabytes: 160, isBlack: false, hoursOfMusic: 40),
-        .init(order: "B150", year: 2007, gigabytes: 160, isBlack: true, hoursOfMusic: 40),
-        .init(order: "B562", year: 2008, gigabytes: 120, isBlack: false, hoursOfMusic: 36),
-        .init(order: "B565", year: 2008, gigabytes: 120, isBlack: true, hoursOfMusic: 36),
-        .init(order: "C293", year: 2009, gigabytes: 160, isBlack: false, hoursOfMusic: 36),
-        .init(order: "C297", year: 2009, gigabytes: 160, isBlack: true, hoursOfMusic: 36),
-    ]
-
-    public static func with(order: String?) -> ClassicModel? { all.first { $0.order == order } }
-
-    /// The last three characters of an 11-character serial number stand for the model.
-    public static func with(serial: String?) -> ClassicModel? {
-        guard let serial, serial.count == 11 else { return nil }
-        let codes = ["Y5N": "B029", "YMV": "B147", "YMU": "B145", "YMX": "B150", "2C5": "B562", "2C7": "B565", "9ZS": "C293", "9ZU": "C297"]
-        return with(order: codes[String(serial.suffix(3)).uppercased()])
+/// What Apple promised for each iPod classic, and what its serial number gives away besides the model.
+enum Classic {
+    /// Sizes of its disk as sold, in GB. Nil for iPods that aren't a classic.
+    static func sizes(_ m: PodModel) -> [Int]? {
+        guard m.family == .classic else { return nil }
+        if let g = m.gigabytes { return [Int(g)] }
+        return switch m.generation { case .classic2007: [80, 160]; case .classic2008: [120]; case .classic2009: [160]; default: [80, 120, 160] }
     }
 
-    /// When a serial number says the iPod was made. The third character is the last digit of the year, the next two the week.
-    public static func made(serial: String?) -> (year: Int, week: Int)? {
+    /// "Up to" hours of music, from Apple's technical specifications. Nil if the exact model isn't known.
+    static func hoursOfMusic(_ m: PodModel) -> Int? {
+        switch (m.generation, m.gigabytes) {
+        case (.classic2007, 80): 30
+        case (.classic2007, 160): 40
+        case (.classic2008, _), (.classic2009, _): 36
+        default: nil
+        }
+    }
+
+    /// When a serial number says a classic was made. The third character is the last digit of the year, the next two the week.
+    static func made(serial: String?) -> (year: Int, week: Int)? {
         guard let serial, serial.count == 11 else { return nil }
         let c = Array(serial)
         guard let digit = c[2].wholeNumberValue, let week = Int(String(c[3...4])), (1...53).contains(week) else { return nil }
@@ -42,12 +32,12 @@ public struct ClassicModel: Sendable, Hashable {
 }
 
 /// The newest firmware for each kind of classic. Apple's own list, which iTunes and Finder read, says it by "updater family".
-public enum ClassicFirmware {
-    public static let listAddress = "s.mzstatic.com/version"
-    public static let checked = "29 December 2026"
+enum ClassicFirmware {
+    static let listAddress = "s.mzstatic.com/version"
+    static let checked = "29 December 2026"
     static let newest: [Int: String] = [24: "1.1.2", 33: "2.0.1", 35: "2.0.4", 38: "2.0.5"]
-    /// The model year an updater family belongs to.
-    static let years: [Int: Int] = [24: 2007, 33: 2008, 35: 2009, 38: 2009]
+    /// The model an updater family belongs to.
+    static let generations: [Int: PodModel.Generation] = [24: .classic2007, 33: .classic2008, 35: .classic2009, 38: .classic2009]
 
     /// Compares "2.0.4" with "2.0.10" the way people do.
     static func isOlder(_ a: String, than b: String) -> Bool { a.compare(b, options: .numeric) == .orderedAscending }

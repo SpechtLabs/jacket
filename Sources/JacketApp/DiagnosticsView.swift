@@ -41,7 +41,7 @@ struct DiagnosticsView: View {
             Section { ReadTestView(result: report.readTest).listRowSeparator(.hidden).id("test") } header: { GroupHeading("Read test", "reads your songs, writes nothing") }
             ForEach(report.groups) { group in
                 Section {
-                    if group.kind == .smart || group.kind == .battery { OnScreenValues(kind: group.kind, entry: $entry).listRowSeparator(.hidden, edges: .top).id(group.kind.rawValue) }
+                    if group.kind == .smart && report["smart.values"]?.state != .notAvailable || group.kind == .battery { OnScreenValues(kind: group.kind, entry: $entry).listRowSeparator(.hidden, edges: .top).id(group.kind.rawValue) }
                     ForEach(group.findings) { FindingRow(finding: $0, style: .plain) }
                 } header: { GroupHeading(group.title) }
             }

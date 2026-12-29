@@ -68,7 +68,7 @@ struct JacketApp: App {
         } else {
             scene = nil
             LiveBackend.leaveNoAccessDates()
-            model = AppModel(backend: LiveBackend(home: AppModel.standardHome), preferences: Preferences(), home: AppModel.standardHome)
+            model = AppModel(backend: LiveBackend(home: AppModel.standardHome, serialNumber: LiveBackend.askForSerialNumber), preferences: Preferences(), home: AppModel.standardHome)
         }
     }
 }

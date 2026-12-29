@@ -26,7 +26,7 @@ import Testing
         #expect(r["disk.unreadable"]?.value == "2 files"); #expect(r["disk.slow"]?.state == .look); #expect(r["smart.pending"]?.state == .problem)
         #expect(worn.diagnostics.fullEstimate.contains("at the speed of the last test"))
         let shared = worn.diagnostics.report(withPrivateData: false)!.text(), whole = worn.diagnostics.report(withPrivateData: true)!.text()
-        #expect(!shared.contains("8K0230DEMO9ZU") && !shared.contains(DemoBackend.guid.description)); #expect(whole.contains("8K0230DEMO9ZU"))
+        #expect(!shared.contains(DemoBackend.serialNumber) && !shared.contains(DemoBackend.guid.description)); #expect(whole.contains(DemoBackend.serialNumber))
     }
 
     @Test func littleToSee() async throws {

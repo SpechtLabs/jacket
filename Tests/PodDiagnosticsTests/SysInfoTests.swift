@@ -99,9 +99,8 @@ enum SampleInfo {
     }
 
     @Test func serialNumbers() {
-        #expect(ClassicModel.with(serial: "8K0230ZZ9ZU")?.order == "C297"); #expect(ClassicModel.with(serial: "8K0230ZZXXX") == nil); #expect(ClassicModel.with(serial: "9ZU") == nil)
-        #expect(ClassicModel.made(serial: "8K0230ZZ9ZU").map { [$0.year, $0.week] } == [2010, 23]); #expect(ClassicModel.made(serial: "8K747000YMX").map { [$0.year, $0.week] } == [2007, 47])
-        #expect(ClassicModel.made(serial: "8K099000YMX") == nil); #expect(ClassicModel.made(serial: "8K547000YMX") == nil); #expect(ClassicModel.made(serial: nil) == nil)
+        #expect(Classic.made(serial: "8K0230ZZ9ZU").map { [$0.year, $0.week] } == [2010, 23]); #expect(Classic.made(serial: "8K747000YMX").map { [$0.year, $0.week] } == [2007, 47])
+        #expect(Classic.made(serial: "8K099000YMX") == nil); #expect(Classic.made(serial: "8K547000YMX") == nil); #expect(Classic.made(serial: nil) == nil)
         #expect(ClassicFirmware.isOlder("2.0.4", than: "2.0.10")); #expect(!ClassicFirmware.isOlder("2.0.4", than: "2.0.4"))
     }
 }

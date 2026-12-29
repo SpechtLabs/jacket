@@ -69,7 +69,7 @@ import TestSupport
         // And it found what was there to find.
         #expect(report["music.signature"]?.state == .fine); #expect(report["music.missing"]?.details.count == 1); #expect(report["music.unused"]?.value?.hasPrefix("1 file") == true)
         #expect(report["disk.filesystem"]?.value == (format == .fat32 ? "FAT32" : "HFS+, journaled")); #expect(report["connection.usb"]?.state == .notAvailable)
-        #expect(report["identity.model"]?.value == "iPod classic 160 GB (late 2009), silver"); #expect(report["identity.firmware"]?.value == "2.0.5")
+        #expect(report["identity.model"]?.value == "iPod classic 160 GB (late 2009)"); #expect(report["identity.colour"]?.value == "silver"); #expect(report["identity.firmware"]?.value == "2.0.5")
         #expect(facts.sysInfo.reason == "the volume isn't on a USB device")
     }
 

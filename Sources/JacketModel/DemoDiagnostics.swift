@@ -9,27 +9,33 @@ extension DemoBackend {
     /// Where the invented disk is worn, and the two songs that can't be read any more.
     static let wornPlaces = 0.2905...0.2985, brokenSongs = [2012, 2018]
 
+    /// Invented, but it ends like the ones of a silver classic of 2009.
+    static let serialNumber = "XX023DEM9ZS"
+
     private var isWorn: Bool { scene == .wornDisk }
 
     public func gather(_ pod: ConnectedPod, onStage: @escaping @Sendable (GatherStage) -> Void) async throws -> Facts {
         for s in GatherStage.allCases { onStage(s); try await Task.sleep(for: .milliseconds(scene == .diskTest || scene == .healthyDisk || scene == .wornDisk || scene == .littleKnown ? 5 : 300)) }
-        let state = pod.state, tracks = state?.tracks ?? [], isLittle = scene == .littleKnown
-        let info = SysInfo(values: ["SerialNumber": "8K0230DEMO9ZU", "FireWireGUID": pod.id, "UpdaterFamilyID": "35", "BuildID": isWorn ? "9.0.3" : "9.0.4", "VisibleBuildID": isWorn ? "2.0.3" : "2.0.4",
+        let state = pod.state, tracks = state?.tracks ?? [], isOther = pod.model.family != .classic, isLittle = scene == .littleKnown || isOther
+        let info = SysInfo(values: ["SerialNumber": Self.serialNumber, "FireWireGUID": pod.id, "UpdaterFamilyID": "35", "BuildID": isWorn ? "9.0.3" : "9.0.4", "VisibleBuildID": isWorn ? "2.0.3" : "2.0.4",
                                     "RAM": "64", "MaxTracks": "65534", "BatteryPollInterval": "30", "CorruptDataPartition": "false", "ForcedDiskMode": "false"])
+        let size = isOther ? Int64((pod.model.gigabytes ?? 8) * 1e9) : Self.diskSize
         var counters = DiskRegistry.Counters()
         counters.bytesRead = 212_000_000
         if isWorn { counters.readRetries = 14 }
         let usb = DiskRegistry.USB(vendorID: 0x05AC, productID: 0x1261, serialNumber: pod.id, linkSpeed: 480_000_000, available: 500, hubs: isLittle ? ["USB2.0 Hub"] : [])
-        let registry = DiskRegistry(usb: usb, size: Self.diskSize, sectorSize: 4096, scheme: "Apple_partition_scheme",
+        let registry = DiskRegistry(usb: usb, size: size, sectorSize: 4096, scheme: "Apple_partition_scheme",
                                     partitions: [.init(name: "", content: "Apple_partition_map", start: 4096, size: 258_048), .init(name: "firmware", content: "Apple_MDFW", start: 262_144, size: 134_217_728),
-                                                 .init(name: "disk", content: "Apple_HFS", start: 134_479_872, size: Self.diskSize - 134_479_872)], counters: isLittle ? nil : counters)
+                                                 .init(name: "disk", content: "Apple_HFS", start: 134_479_872, size: max(size - 134_479_872, 0))], counters: isLittle ? nil : counters)
         var music = MusicFacts(databaseVersion: 0x30, sections: [4, 8, 1, 3, 2, 5], signature: .valid, songs: tracks.count, bytes: tracks.reduce(0) { $0 + Int64($1.size) }, fromJacket: state?.jacketTracks.count ?? 0, playlists: 3)
         music.withPicture = tracks.count - 96
         music.lastSync = state?.lastSync; music.lastAdded = state?.lastSync; music.lastPlayed = .now.addingTimeInterval(-86400)
         if isWorn { music.short = [tracks[31]].map { "\($0.artist) - \($0.title) (\($0.path))" } }
-        var f = Facts(name: pod.name, volumePath: pod.volume.path, fileSystem: "HFS+", capacity: state?.capacity ?? 159_900_000_000, free: state?.freeSpace ?? 159_600_000_000, clusterSize: 4096, guid: pod.id, order: isLittle ? nil : "C297",
+        var f = Facts(name: pod.name, volumePath: pod.volume.path, fileSystem: "HFS+", capacity: state?.capacity ?? 159_900_000_000, free: state?.freeSpace ?? 159_600_000_000, clusterSize: 4096, guid: pod.id, order: isLittle ? nil : "C293",
                       sysInfo: isLittle ? .missing("the request failed (0xe00002eb)") : .found(info), registry: registry, music: isLittle ? .missing("there's no music database, as after a restore") : .found(music))
         f.isJournaled = true
+        // Another one with `--ipod`.
+        f.inventedModel = pod.model == PodModel(orderNumber: "C293") ? nil : pod.model
         // One song after the other, with the free space at the end of the disk.
         var at: Int64 = 400_000_000
         f.files = isLittle ? [] : tracks.enumerated().map { i, t in defer { at += Int64(t.size) }; return TestFile(path: "iPod_Control/Music/F\(i % 50 < 10 ? "0" : "")\(i % 50)/S\(1000 + i).m4a", size: t.size, position: at) }

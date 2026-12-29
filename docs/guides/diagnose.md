@@ -6,7 +6,7 @@ createTime: 2026/12/29 12:00:00
 permalink: /guides/diagnose/
 ---
 
-An iPod classic has a real hard disk in it, and even the last model came out in 2009. Before you trust a second-hand one with your music, have a look at it. **Diagnostics** in the sidebar does that. It only reads, so you can use it on an iPod you haven't decided about yet, and without a library.
+An iPod classic has a real hard disk in it, and even the last model came out in 2009. Before you trust a second-hand one with your music, have a look at it. **Diagnostics** in the sidebar does that. It only reads, so you can use it on an iPod you haven't decided about yet, and without a library. There's one exception, and it belongs to the app rather than to this page: if an earlier sync by jacket was cut off right at its end, jacket finishes saving that database when you connect the iPod.
 
 ![Diagnostics of a worn iPod: problems first, each with what it means and where the value comes from](/images/diagnostics-light.png)
 
@@ -22,10 +22,13 @@ Look at these first:
 
 | Finding | What you want to see |
 | ------- | -------------------- |
+| Model and colour | What the seller said. jacket reads them from the order number or the end of the serial number, and says which |
 | Speed | 480 Mbit/s. With 12, try another cable |
 | Serial number | The same as on the back |
 | Size | The size it was sold with. Anything else means that somebody replaced the disk, often with flash memory |
 | Transfer errors | None |
+
+jacket only syncs the classic. For other iPods the page shows what it can read, but the limits and the steps below are made for the classic.
 
 ## 2. Read the disk
 

@@ -1,4 +1,5 @@
 import Foundation
+import PodDevice
 
 /// Limits, each with its origin. Nothing here comes from Apple unless it says so.
 enum Limits {
@@ -34,8 +35,7 @@ extension Report {
     /// Turns facts into findings. Does nothing but compute, so the same facts always give the same report.
     public init(_ f: Facts) {
         let model = f.model
-        let colour = model.map { $0.isBlack ? ", black" : ", silver" } ?? ""
-        self.init(date: f.date, name: (model?.name ?? "iPod classic, model not known") + colour, groups: [
+        self.init(date: f.date, name: model.name + (model.generation == .unknown ? ", model not known" : ", " + (model.colour?.name ?? "colour not known")), groups: [
             .init(kind: .identity, findings: Self.identity(f)), .init(kind: .connection, findings: Self.connection(f)), .init(kind: .disk, findings: Self.disk(f)),
             .init(kind: .smart, findings: Self.smart(f)), .init(kind: .battery, findings: Self.battery(f)), .init(kind: .music, findings: Self.music(f)),
         ], readTest: f.readTest, readings: f.readings, secrets: [f.serial, f.guid, f.registry?.usb?.serialNumber, f.volumePath].compactMap(\.self))
@@ -48,26 +48,38 @@ extension Report {
         let source = f.sysInfo.value != nil ? Origin.live : f.storedSysInfo != nil ? Origin.stored : Origin.text
         let why = f.sysInfo.reason.map { "The iPod couldn't be asked: \($0)." } ?? "The iPod's answer doesn't contain it."
 
-        if let m = f.model {
-            let fromOrder = ClassicModel.with(order: f.order) != nil
-            out.append(.init("identity.model", "Model", "\(m.name), \(m.isBlack ? "black" : "silver")", .fact, source: fromOrder ? "\(Origin.text), order number \(f.order!)" : "\(source), last three characters of the serial number",
-                             "Order number M\(m.order). The colour is the one it was sold with; a changed front doesn't show here."))
-            if fromOrder, let other = ClassicModel.with(serial: f.serial), other != m {
-                out.append(.init("identity.mismatch", "Serial number and model file", "\(other.name) against \(m.name)", .look, source: "\(source); \(Origin.text)",
-                                 "The two name different models. The logic board or the disk may come from another iPod, or a program wrote the wrong model file."))
-            }
-        } else if let family = f.info?.number("UpdaterFamilyID"), let year = ClassicFirmware.years[family] {
-            out.append(.init("identity.model", "Model", "iPod classic of \(year)", .fact, source: "\(source), updater family \(family)", "Size and colour aren't on file. Settings > About on the iPod shows the model."))
+        let m = f.model
+        let about = m.family == .shuffle ? "" : " Settings > About on the iPod shows"
+        let family = f.info?.number("UpdaterFamilyID")
+        let how: String = switch m.source {
+        case .orderNumber: "iPod_Control/Device on the iPod, order number\(f.order.map { " " + $0 } ?? "")"
+        case .serialNumber: "\(source), end of the serial number"
+        case .usb, .none: (f.usbProduct.map { "\(Origin.registry), USB product number 0x\(String($0, radix: 16))" } ?? source) + (family.map { "; \(source), updater family \($0)" } ?? "")
+        }
+        if m.generation == .unknown {
+            out.append(.init("identity.model", "Model", nil, .notAvailable, source: how, "\(why)\(about.isEmpty ? "" : about + " the model; press the centre button for more screens.")"))
         } else {
-            out.append(.init("identity.model", "Model", nil, .notAvailable, source: source, "\(why) Settings > About on the iPod shows the model; press the centre button for more screens."))
+            let open = m.source == .usb || m.source == .none
+            out.append(.init("identity.model", "Model", m.name, .fact, source: how, open ? "More can't be told: the USB product number is the same for several models." : "As it was sold. A changed disk or front doesn't show here."))
+        }
+        if m.family != .classic, m.family != .unknown {
+            out.append(.init("identity.sync", "Syncing with jacket", "not possible", .fact, source: "jacket's check before writing", "jacket only syncs the iPod classic. It never writes to this one, but it can read what follows. The guides and limits here were made for the classic."))
+        }
+        if let c = m.colour { out.append(.init("identity.colour", "Colour", c.name, .fact, source: how, "The colour it was sold in.")) }
+        else if m.generation != .unknown { out.append(.init("identity.colour", "Colour", nil, .notAvailable, source: how, "Only the order number and the end of the serial number give it away, and they're missing or say different things. You can pick it on the iPod's page.")) }
+        // Judged separately, because a model that's in doubt is left open above.
+        if let a = f.order.flatMap(PodModel.init(orderNumber:)), let b = f.serial.flatMap(PodModel.init(serialNumber:)), a.disagrees(with: b) {
+            func text(_ m: PodModel) -> String { m.name + (m.colour.map { ", " + $0.name } ?? "") }
+            out.append(.init("identity.mismatch", "Serial number and model file", "\(text(b)) against \(text(a))", .look, source: "\(source); \(Origin.text)",
+                             "The two name different models. The logic board or the disk may come from another iPod, or a program wrote the wrong model file."))
         }
         if let s = f.serial {
             out.append(.init("identity.serial", "Serial number", s, .fact, source: source, "Compare it with the engraving on the back. If they differ, the back or the logic board was replaced.", isPrivate: true))
-            if let made = ClassicModel.made(serial: s) {
+            if m.family == .classic, let made = Classic.made(serial: s) {
                 out.append(.init("identity.made", "Made", "week \(made.week) of \(made.year)", .fact, source: "Third to fifth character of the serial number", "How Apple built serial numbers then isn't officially documented. If the battery is the original one, it's as old as this."))
             }
         } else {
-            out.append(.init("identity.serial", "Serial number", nil, .notAvailable, source: source, "\(why) It's engraved on the back, and Settings > About shows it."))
+            out.append(.init("identity.serial", "Serial number", nil, .notAvailable, source: source, "\(why) It's engraved on the back.\(about.isEmpty ? "" : about + " it, too.")"))
         }
         if let g = f.guid {
             out.append(.init("identity.guid", "FireWire GUID", g, .fact, source: f.registry?.usb != nil ? "\(Origin.registry), USB serial number" : "\(Origin.stored) or SysInfo", "The number the music database is signed for.", isPrivate: true))
@@ -78,7 +90,7 @@ extension Report {
         } else { out.append(.init("identity.guid", "FireWire GUID", nil, .notAvailable, source: Origin.registry, "Without it jacket can't sign a music database. Plug the iPod in directly, without a hub.")) }
 
         let version = f.info?["VisibleBuildID"] ?? f.sysInfoText["visibleBuildID"].flatMap { v in v.firstIndex(of: "(").map { String(v[v.index(after: $0)...].prefix { $0 != ")" }) } }
-        let family = f.info?.number("UpdaterFamilyID")
+        let last = m.family == .classic || m.family == .unknown ? " The last ones for the classic were 1.1.2 (2007), 2.0.1 (2008), and 2.0.4 or 2.0.5 (2009)." : ""
         let list = "Apple's list for iTunes and Finder (\(ClassicFirmware.listAddress)), as of \(ClassicFirmware.checked)"
         if let v = version {
             let build = f.info?["BuildID"].map { ", build \($0)" } ?? ""
@@ -90,10 +102,10 @@ extension Report {
                     out.append(.init("identity.firmware", "Firmware", v + build, .fine, source: source, "That's the newest for this iPod.\(twin)", basis: list))
                 }
             } else {
-                out.append(.init("identity.firmware", "Firmware", v + build, .fact, source: source, "Whether it's the newest can't be told, because the kind of hardware isn't known. The last ones were 1.1.2 (2007), 2.0.1 (2008), and 2.0.4 or 2.0.5 (2009).", basis: list))
+                out.append(.init("identity.firmware", "Firmware", v + build, .fact, source: source, last.isEmpty ? "jacket only knows the newest versions for the classic." : "Whether it's the newest can't be told, because the kind of hardware isn't known.\(last)", basis: last.isEmpty ? nil : list))
             }
         } else {
-            out.append(.init("identity.firmware", "Firmware", nil, .notAvailable, source: source, "\(why) Settings > About on the iPod shows it. The last ones were 1.1.2 (2007), 2.0.1 (2008), and 2.0.4 or 2.0.5 (2009).", basis: list))
+            out.append(.init("identity.firmware", "Firmware", nil, .notAvailable, source: source, "\(why)\(about.isEmpty ? "" : about + " it.")\(last)", basis: last.isEmpty ? nil : list))
         }
         if let family { out.append(.init("identity.hardware", "Hardware", "updater family \(family)", .fact, source: source, "The number by which Apple tells kinds of hardware apart when it picks a firmware. The classic doesn't give the name of its logic board.")) }
         else { out.append(.init("identity.hardware", "Hardware", nil, .notAvailable, source: source, why)) }
@@ -118,6 +130,7 @@ extension Report {
         var out: [Finding] = []
         switch usb.linkSpeed {
         case let s? where s >= 480_000_000: out.append(.init("connection.speed", "Speed", "\(s / 1_000_000) Mbit/s", .fine, source: Origin.registry, "USB 2.0 High Speed, the fastest an iPod classic can do."))
+        case let s? where ![.classic, .unknown].contains(f.model.family): out.append(.init("connection.speed", "Speed", "\(s / 1_000_000) Mbit/s", .fact, source: Origin.registry, "jacket doesn't know what this iPod can do. If it seems slow, try another cable."))
         case let s?: out.append(.init("connection.speed", "Speed", "\(s / 1_000_000) Mbit/s", .problem, source: Origin.registry, "An iPod classic can do 480. At this speed a sync takes days. It's usually the cable, a dirty dock connector or a hub: try another one.", basis: "USB 2.0; every iPod classic supports High Speed"))
         case nil: out.append(.init("connection.speed", "Speed", nil, .notAvailable, source: Origin.registry, "macOS doesn't say how fast the link is."))
         }
@@ -145,11 +158,12 @@ extension Report {
         var out: [Finding] = []
         let r = f.registry
         if let r, r.usb != nil {
-            let sold = f.model.map { [$0.gigabytes] } ?? [80, 120, 160]
+          if let sold = f.model.family == .unknown ? [80, 120, 160] : Classic.sizes(f.model) {
             let fits = sold.contains { abs(Double(r.size) / (Double($0) * 1e9) - 1) <= Limits.sizeTolerance }
-            let was = f.model.map { "the \($0.gigabytes) GB it was sold with" } ?? "any size Apple sold (80, 120 or 160 GB)"
-            out.append(fits ? .init("disk.size", "Size", Format.size(r.size), .fine, source: Origin.registry, "That matches \(f.model == nil ? "a size Apple sold" : was). It doesn't rule out a replacement of the same size.")
+            let was = sold.count == 1 ? "the \(sold[0]) GB it was sold with" : "any size Apple sold (\(sold.dropLast().map(String.init).joined(separator: ", ")) or \(sold.last!) GB)"
+            out.append(fits ? .init("disk.size", "Size", Format.size(r.size), .fine, source: Origin.registry, "That matches \(sold.count > 1 ? "a size Apple sold" : was). It doesn't rule out a replacement of the same size.")
                 : .init("disk.size", "Size", Format.size(r.size), .look, source: Origin.registry, "That isn't \(was). The disk was replaced, probably by flash memory, or part of it is missing.", basis: "\(Limits.own): more than 3 percent off"))
+          } else { out.append(.init("disk.size", "Size", Format.size(r.size), .fact, source: Origin.registry, "jacket only judges the size for the classic.")) }
         } else if let r { out.append(.init("disk.size", "Size", Format.size(r.size), .fact, source: Origin.registry, "The disk behind the volume. It isn't an iPod's.")) }
         else { out.append(.init("disk.size", "Size", nil, .notAvailable, source: Origin.registry, "macOS has no entry for the disk behind this volume.")) }
 
@@ -169,7 +183,7 @@ extension Report {
         }
         out.append(f.isReadOnly ? .init("disk.filesystem", "File system", "\(f.fileSystem), read-only", .problem, source: Origin.fileSystem, "macOS doesn't allow changes. It does that when a file system is damaged. Check it with Disk Utility, after you've copied what you need.")
             : .init("disk.filesystem", "File system", f.fileSystem + (f.isJournaled ? ", journaled" : ""), ["HFS+", "FAT32"].contains(f.fileSystem) ? .fine : .look, source: Origin.fileSystem,
-                    f.fileSystem == "HFS+" ? "Set up on a Mac." : f.fileSystem == "FAT32" ? "Set up on Windows. It works on a Mac too." : "An iPod classic only works with HFS+ and FAT32."))
+                    f.fileSystem == "HFS+" ? "Set up on a Mac." : f.fileSystem == "FAT32" ? "Set up on Windows. It works on a Mac too." : "An iPod only works with HFS+ and FAT32."))
         out.append(.init("disk.free", "Free space", "\(Format.size(f.free)) of \(Format.size(f.capacity))", .fact, source: Origin.fileSystem, "Allocated in blocks of \(Format.size(f.clusterSize))."))
         out.append(.init("disk.check", "File system check", nil, .notChecked, source: "diskutil verifyVolume", "jacket leaves this out, because the check may take the disk away from the Mac while it runs. In Terminal, “diskutil verifyVolume '\(f.volumePath)'” checks without repairing. First Aid in Disk Utility repairs, so copy what you need before you use that."))
         out += readTest(f)
@@ -178,6 +192,7 @@ extension Report {
 
     /// Hard disk or flash. Hints only: the iPod doesn't tell.
     private static func kindOfDisk(_ f: Facts) -> Finding {
+        if f.model.hasFlash { return .init("disk.kind", "Hard disk or flash", "flash memory", .fact, source: "The model", "Every \(f.model.family == .nano ? "iPod nano" : "iPod shuffle") has it.") }
         let medium = f.registry?.medium
         if let j = f.readTest?.jumps, let speed = f.readTest?.medianSpeed, speed <= Limits.usb2 || f.registry?.usb == nil {
             let basis = "a 1.8-inch disk turns 4,200 times a minute, so half a turn alone takes 7 ms"
@@ -250,9 +265,10 @@ extension Report {
         out.append(f.registry?.offersSMART == true
             ? .init("smart.usb", "Over USB", "offered by macOS", .fact, source: Origin.registry, "macOS could ask this disk, but it isn't what an iPod does. jacket doesn't read it.")
             : .init("smart.usb", "Over USB", nil, .notAvailable, source: "\(Origin.registry): no “SMART Capable” entry on the way to the disk", "The iPod shows up as a plain USB disk, and macOS has no way to ask such a disk for SMART values. The iPod shows them itself, in its diagnostic mode."))
+        if f.model.hasFlash { return out + [.init("smart.values", "Values", nil, .notAvailable, source: "The model", "These values are about hard disks, and this iPod has flash memory.")] }
         let list = f.readings.filter { $0.retracts != nil || $0.reallocs != nil || $0.pending != nil || $0.hours != nil || $0.startStops != nil || $0.temperature != nil }
         guard let now = list.last else {
-            return out + [.init("smart.values", "Values", nil, .notChecked, source: Origin.typed, "Nobody has typed them in yet. They're the best evidence for the state of a hard disk: the guide shows how to get them.")]
+            return out + [.init("smart.values", "Values", nil, .notChecked, source: Origin.typed, "Nobody has typed them in yet. They're the best evidence for the state of a hard disk: the guide shows how to get them.\(f.model.family == .classic || f.model.family == .unknown ? "" : " It's written for the classic, and this iPod's menus may differ.")")]
         }
         let source = "\(Origin.typed) on \(Format.day(now.date))"
         /// The last earlier value, and how much was added since.
@@ -302,12 +318,12 @@ extension Report {
         } else { out.append(.init("battery.voltage", "Voltage", nil, .notChecked, source: Origin.typed, "The iPod's diagnostic mode shows it. The guide says where.")) }
         if let r = f.readings.last(where: { $0.hoursPlayed != nil }), let h = r.hoursPlayed {
             let hours = h.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "en_US")))
-            if let m = f.model {
-                let share = h / Double(m.hoursOfMusic)
+            if let promised = Classic.hoursOfMusic(f.model) {
+                let share = h / Double(promised)
                 out.append(.init("battery.runtime", "Run time", "\(hours) hours", share >= Limits.batteryShare ? .fine : .look, source: "Typed in on \(Format.day(r.date))",
-                                 "Apple promised up to \(m.hoursOfMusic) hours for this model, so that's \(Int((share * 100).rounded())) percent.\(share < Limits.batteryShare ? " A new battery is worth it if that's too short for you. The screen, the equaliser and large files shorten it as well." : "")",
+                                 "Apple promised up to \(promised) hours for this model, so that's \(Int((share * 100).rounded())) percent.\(share < Limits.batteryShare ? " A new battery is worth it if that's too short for you. The screen, the equaliser and large files shorten it as well." : "")",
                                  basis: "\(Limits.own), after Apple's statement that an iPod battery keeps up to 80 percent of its capacity at 400 charge cycles"))
-            } else { out.append(.init("battery.runtime", "Run time", "\(hours) hours", .fact, source: "Typed in on \(Format.day(r.date))", "Apple promised up to 30 hours for 80 GB (2007), 40 for 160 GB (2007) and 36 for the later ones.")) }
+            } else { out.append(.init("battery.runtime", "Run time", "\(hours) hours", .fact, source: "Typed in on \(Format.day(r.date))", [.classic, .unknown].contains(f.model.family) ? "Apple promised up to 30 hours for the classic of 2007 with 80 GB, 40 for the one with 160 GB, and 36 for the later ones." : "jacket only knows Apple's figures for the classic.")) }
         } else { out.append(.init("battery.runtime", "Run time", nil, .notChecked, source: "A test you do yourself", "Play music from a full battery until the iPod switches off. It's the only honest test of an iPod battery.")) }
         return out
     }
@@ -345,5 +361,13 @@ extension Report {
         date("music.added", "Last song added", m.lastAdded, Origin.database, "No song has a date.", "The newest date among the songs.")
         date("music.synced", "Last sync with jacket", m.lastSync, "iPod_Control/jacket/record.json", "jacket hasn't filled this iPod. Finder and iTunes don't leave a date.", "Finished on that day.")
         return out
+    }
+}
+
+extension PodModel {
+    fileprivate var hasFlash: Bool { family == .nano || family == .shuffle }
+    /// Whether the two can't be the same iPod.
+    fileprivate func disagrees(with other: PodModel) -> Bool {
+        Set(generation.candidates).isDisjoint(with: other.generation.candidates) || finish != nil && other.finish != nil && finish != other.finish || gigabytes != nil && other.gigabytes != nil && gigabytes != other.gigabytes
     }
 }

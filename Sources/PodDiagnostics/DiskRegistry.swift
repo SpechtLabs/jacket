@@ -120,9 +120,19 @@ public struct DiskRegistry: Sendable, Hashable, Codable {
         guard let name = bsdName(of: volume), let media = Entry(bsdName: name) else { throw SysInfoFailure("the volume isn't on a disk of its own") }
         guard let device = sequence(first: media, next: \.parent).first(where: { $0.conforms("IOUSBHostDevice") }) else { throw SysInfoFailure("the volume isn't on a USB device") }
         // Other makers may use this number for anything, so only an iPod gets the request.
-        guard device.int("idVendor") == 0x05AC, let product = device.int("idProduct"), (0x1201...0x1267).contains(product) else { throw SysInfoFailure("the USB device isn't an iPod") }
+        guard device.int("idVendor") == 0x05AC, let product = device.int("idProduct"), (0x1201...0x1267).contains(product) else { throw SysInfoFailure("jacket sends its question only to iPods with a dock connector and their successors, and this device isn't one") }
         guard let question = USBQuestion(device.service) else { throw SysInfoFailure("macOS didn't give access to the USB device") }
-        return try SysInfoPages.collect { page throws(SysInfoFailure) in try question.vendorRead(request: 0x40, value: 2, index: UInt16(page), length: SysInfoPages.pageSize) }
+        let info = try SysInfoPages.collect { page throws(SysInfoFailure) in try question.vendorRead(request: 0x40, value: 2, index: UInt16(page), length: SysInfoPages.pageSize) }
+        if let serial = info["SerialNumber"], let id = device.id { SerialNumbers.shared.keep(serial, for: id) }
+        return info
+    }
+
+    /// Apple's serial number, from the iPod itself. Waits for at most `limit` seconds and asks once per connection, so it
+    /// can be called whenever the iPod is looked at. Nil if there's no answer. It isn't the USB serial number, which is the FireWire GUID.
+    public static func serialNumber(behind volume: URL, limit: Double = 1.5) -> String? {
+        guard let name = bsdName(of: volume), let media = Entry(bsdName: name),
+              let id = sequence(first: media, next: \.parent).first(where: { $0.conforms("IOUSBHostDevice") })?.id else { return nil }
+        return SerialNumbers.shared.number(of: id, limit: limit) { (try? readSysInfo(behind: volume))?["SerialNumber"] }
     }
 }
 
@@ -146,6 +156,8 @@ private final class Entry {
         guard IORegistryEntryGetName(service, &buffer) == KERN_SUCCESS else { return "" }
         return String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
     }
+    /// Different each time a device is plugged in.
+    var id: UInt64? { var id: UInt64 = 0; return IORegistryEntryGetRegistryEntryID(service, &id) == KERN_SUCCESS ? id : nil }
     func conforms(_ type: String) -> Bool { IOObjectConformsTo(service, type) != 0 }
     func property(_ key: String) -> Any? { IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() }
     func int(_ key: String) -> Int? { property(key) as? Int }

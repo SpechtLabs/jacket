@@ -63,7 +63,17 @@ public struct Facts: Sendable, Hashable {
     /// The live description, or the copy on the disk.
     var info: SysInfo? { sysInfo.value ?? storedSysInfo }
     public var serial: String? { info?["SerialNumber"] ?? sysInfoText["pszSerialNumber"].flatMap { $0.isEmpty ? nil : $0 } }
-    public var model: ClassicModel? { ClassicModel.with(order: order) ?? ClassicModel.with(serial: serial) }
+    /// The model of an invented iPod.
+    public var inventedModel: PodModel?
+    /// Told the same way as everywhere in jacket. If that leaves the generation of a classic open, the kind of hardware settles it.
+    public var model: PodModel {
+        if let inventedModel { return inventedModel }
+        var m = PodModel.identify(usbProduct: usbProduct, orderNumber: order, serialNumber: serial)
+        if m.generation == .classicAny || m.generation == .unknown && usbProduct == nil, let family = info?.number("UpdaterFamilyID"), let g = ClassicFirmware.generations[family] { m.generation = g }
+        return m
+    }
+    /// Nil without a USB device, 0 for one that isn't Apple's.
+    var usbProduct: Int? { registry?.usb.map { $0.vendorID == USBIdentity.apple ? $0.productID : 0 } }
 
     /// Key under which readings of this iPod are kept.
     public var readingKey: String? { guid }

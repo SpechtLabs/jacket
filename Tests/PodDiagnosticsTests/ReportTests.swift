@@ -1,4 +1,5 @@
 import Foundation
+import PodDevice
 @testable import PodDiagnostics
 import Testing
 
@@ -57,6 +58,50 @@ enum SampleFacts {
         // Hardware nobody knows: no verdict.
         #expect(finding("identity.firmware") { $0.sysInfo = .found(SampleInfo.info(version: "2.0.4", family: 99)) }?.state == .fact)
         #expect(finding("identity.firmware") { $0.sysInfo = .missing("x"); $0.sysInfoText = ["visibleBuildID": "0x02058000 (2.0.5)"] }?.value == "2.0.5")
+    }
+
+    @Test func modelAndColour() {
+        func report(order: String? = nil, serial: String? = nil, family: String? = nil, product: Int = 0x1261) -> Report {
+            var values: [String: String] = [:]
+            values["SerialNumber"] = serial; values["UpdaterFamilyID"] = family
+            return Report(SampleFacts.make(sysInfo: values.isEmpty ? .missing("no answer") : .found(SysInfo(values: values))) { $0.order = order; $0.registry!.usb!.productID = product })
+        }
+        // From the end of the serial number, as on most iPods.
+        let serial = report(serial: "8K0230ZZ9ZU")
+        #expect(serial.name == "iPod classic 160 GB (late 2009), black"); #expect(serial["identity.colour"]?.value == "black"); #expect(serial["identity.colour"]!.source.contains("end of the serial number"))
+        let order = report(order: "C293")
+        #expect(order["identity.colour"]?.value == "silver"); #expect(order["identity.model"]!.source.contains("order number C293"))
+        // They contradict each other: nothing is claimed that only one of them says.
+        let both = report(order: "C293", serial: "8K0230ZZ9ZU")
+        #expect(both["identity.colour"]?.state == .notAvailable); #expect(both["identity.mismatch"]?.state == .look); #expect(both["identity.model"]?.value == "iPod classic 160 GB (late 2009)")
+        // The kind of hardware knows the year, not the colour.
+        let family = report(family: "33")
+        #expect(family["identity.model"]?.value == "iPod classic (2008)"); #expect(family["identity.colour"]?.state == .notAvailable); #expect(family["identity.model"]!.source.contains("updater family 33"))
+        #expect(report().name == "iPod classic, colour not known"); #expect(report()["identity.model"]!.source.contains("0x1261"))
+    }
+
+    @Test func otherIPodsAreOnlyLookedAt() {
+        for (product, name, flash) in [(0x1209, "iPod (5th generation)", false), (0x1263, "iPod nano (4th generation)", true), (0x1301, "iPod shuffle (2nd generation)", true)] {
+            let r = Report(SampleFacts.make(size: 8_000_000_000, sysInfo: .missing("no answer")) { $0.registry!.usb!.productID = product; $0.registry!.usb!.linkSpeed = 12_000_000; $0.readings = [Reading(hoursPlayed: 5)] })
+            #expect(r["identity.model"]?.value == name); #expect(r["identity.sync"]?.value == "not possible"); #expect(r["identity.made"] == nil)
+            // The classic's sizes, speeds and firmware don't count here.
+            for id in ["disk.size", "connection.speed", "battery.runtime"] { #expect(r[id]?.state == .fact, "\(name) \(id)") }
+            #expect(!r["identity.firmware"]!.meaning.contains("1.1.2")); #expect(r["disk.kind"]?.value == (flash ? "flash memory" : nil)); #expect(r["smart.values"]?.state == (flash ? .notAvailable : .notChecked))
+        }
+        #expect(Report(SampleFacts.make())["identity.sync"] == nil)
+    }
+
+    @Test func theSerialNumberIsAskedForOnce() {
+        let numbers = SerialNumbers(), asked = Counter(), gate = DispatchSemaphore(value: 0)
+        // An iPod that doesn't answer in time holds nobody up, however often it's looked at.
+        let start = Date.now
+        for _ in 0..<3 { #expect(numbers.number(of: 1, limit: 0.05) { asked.add(); gate.wait(); return "LATE" } == nil) }
+        #expect(Date.now.timeIntervalSince(start) < 2); #expect(asked.count == 1)
+        gate.signal()
+        #expect(numbers.number(of: 1, limit: 10) { asked.add(); return "NO" } == "LATE"); #expect(asked.count == 1)
+        // The next connection is asked again, and "no answer" is remembered too.
+        for _ in 0..<2 { #expect(numbers.number(of: 2, limit: 10) { asked.add(); return nil } == nil) }
+        #expect(asked.count == 2)
     }
 
     @Test func connection() {
@@ -123,4 +168,11 @@ enum SampleFacts {
         try store.add(Reading(date: Date(timeIntervalSince1970: 200), pending: 1), to: "A"); try store.add(Reading(date: Date(timeIntervalSince1970: 100), pending: 0), to: "A"); try store.add(Reading(), to: "A")
         #expect(store.readings(of: "A").map(\.pending) == [0, 1]); #expect(store.readings(of: "B").isEmpty)
     }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    var count: Int { lock.withLock { n } }
+    func add() { lock.withLock { n += 1 } }
 }
