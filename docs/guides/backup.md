@@ -6,7 +6,7 @@ createTime: 2026/12/29 00:30:00
 permalink: /guides/backup/
 ---
 
-Before every sync, jacket copies the iPod's databases to the Mac and checks the copy. If that fails, it doesn't sync.
+Before every sync, jacket copies the iPod's databases to the Mac and checks the copy. If that fails, it doesn't sync. A folder with databases that can't be read counts as a failure, too.
 
 The databases are the list of songs, playlists, ratings and covers. They're small, and without them the iPod shows no music even though the files are there.
 
@@ -33,4 +33,4 @@ If the iPod holds music that you don't have anywhere else, copy the whole disk:
 jacket-cli backup /Volumes/IPOD --everything
 ```
 
-That needs as much room on the Mac as there's music on the iPod, and an hour or more.
+That needs as much room on the Mac as there's music on the iPod, and an hour or more. Files and folders that can't be opened are left out, and jacket lists them. A read error in the middle of a file ends the copy.

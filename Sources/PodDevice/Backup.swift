@@ -5,6 +5,8 @@ public enum BackupError: Error, Equatable, Sendable {
     case noGUID
     case copyDiffers(String)
     case damaged(String)
+    /// The iPod's disk didn't give out this folder or database, so a copy would be incomplete.
+    case unreadable(String)
     /// The backup belongs to another iPod.
     case otherDevice
     case noDatabase
@@ -43,6 +45,9 @@ public struct BackupStore: Sendable {
     private func root(_ guid: FireWireGUID) -> URL { folder.appending(path: guid.description, directoryHint: .isDirectory) }
     public func location(of backup: Backup) -> URL { root(backup.guid).appending(path: backup.id, directoryHint: .isDirectory) }
 
+    /// What jacket writes to, so what a backup of the databases has to hold. Otherwise it may leave out what the system doesn't let it read.
+    private static let needed = ["iPod_Control/iTunes", "iPod_Control/Artwork", "iPod_Control/jacket"]
+
     /// Copies, flushes, reads the copy again and compares hashes. The backup appears under its name only when all is well.
     public func create(of pod: Pod, scope: Backup.Scope = .databases, now: Date = .now, progress: (@Sendable (_ file: String, _ bytesDone: Int) -> Void)? = nil) throws -> Backup {
         guard let guid = pod.guid else { throw BackupError.noGUID }
@@ -58,10 +63,13 @@ public struct BackupStore: Sendable {
             var pending = starts
             while let path = pending.popLast() {
                 let source = path.isEmpty ? pod.layout.volume : pod.layout.volume.appending(path: path)
-                guard let names = try? manager.contentsOfDirectory(atPath: source.path) else {
-                    if manager.fileExists(atPath: source.path) { skipped.append(path) }
+                let found: [String]?
+                do { found = try DurableFiles.names(in: source) } catch {
+                    if path.isEmpty || scope == .databases && Self.needed.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) { throw BackupError.unreadable(path) }
+                    skipped.append(path)
                     continue
                 }
+                guard let names = found else { continue }
                 let target = partial.appending(path: "files/" + path)
                 try manager.createDirectory(at: target, withIntermediateDirectories: true)
                 for name in names.sorted() where !name.hasSuffix(DurableFiles.temporarySuffix) {
@@ -72,6 +80,7 @@ public struct BackupStore: Sendable {
                     let to = target.appending(path: name)
                     let hash: String
                     do { hash = try DurableFiles.copy(from, to: to, readBack: false) } catch let e as FileError where e.operation == "open" && (e.code == EACCES || e.code == EPERM) {
+                        if scope == .databases, child == "iPod_Control/iTunes/iTunesDB" { throw BackupError.unreadable(child) }
                         skipped.append(child)
                         continue
                     }

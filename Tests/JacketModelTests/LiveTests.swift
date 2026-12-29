@@ -127,6 +127,17 @@ import Testing
         image.forget()
     }
 
+    @Test func aDiskThatDoesntAnswerIsNotOfferedForSettingUp() async throws {
+        let s = Scratch(), volume = s.folder("ipod"), itunes = try FakePod.make(at: volume).layout.itunes, backend = LiveBackend(home: s.folder("home"), onlyVolume: volume)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: itunes.path)
+        guard case .pod(let pod) = await backend.currentDevice(), case .refused(let why) = pod.problem else { Issue.record("offered"); return }
+        #expect(why.contains("can't tell whether there's music on it"))
+        await #expect(throws: BackupError.unreadable("iPod_Control/iTunes")) { try await backend.setUp(pod, name: "x") }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: itunes.path)
+        guard case .pod(let again) = await backend.currentDevice() else { Issue.record("gone"); return }
+        #expect(again.problem == nil)
+    }
+
     @Test func settingUpIsRefusedWhileMusicFilesAreThere() async throws {
         let pod = try FakePod.make(at: volume)
         try FileManager.default.removeItem(at: pod.layout.database)

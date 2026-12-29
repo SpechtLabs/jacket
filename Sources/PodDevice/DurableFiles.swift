@@ -140,6 +140,30 @@ public enum DurableFiles {
         unlink(url.deletingLastPathComponent().appendingPathComponent("._" + url.lastPathComponent).path)
     }
 
+    /// Whether something is there. "No" only if the system says so: a disk that fails to answer throws.
+    public static func exists(_ url: URL) throws -> Bool {
+        var s = stat()
+        if stat(url.path, &s) == 0 { return true }
+        guard errno == ENOENT || errno == ENOTDIR else { throw FileError("look at", url.path) }
+        return false
+    }
+
+    /// What's in a folder, or nil if there's no such folder. Throws if it can't be read to its end.
+    public static func names(in url: URL) throws -> [String]? {
+        guard let folder = opendir(url.path) else {
+            if errno == ENOENT || errno == ENOTDIR { return nil }
+            throw FileError("list", url.path)
+        }
+        defer { closedir(folder) }
+        var names: [String] = []
+        while true {
+            errno = 0
+            guard let entry = readdir(folder) else { if errno != 0 { throw FileError("list", url.path) }; return names }
+            let name = withUnsafeBytes(of: entry.pointee.d_name) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            if name != ".", name != ".." { names.append(name) }
+        }
+    }
+
     public static func contents(_ url: URL) throws -> [UInt8] {
         do { return [UInt8](try Data(contentsOf: url)) } catch {
             let code = ((error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError)?.code ?? Int(EIO)

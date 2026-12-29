@@ -104,6 +104,8 @@ func describe(_ e: any Error) -> String {
     case GateError.noDatabase: "There's no music database. If the iPod is empty, set it up with: jacket-cli initialize"
     case GateError.unfinishedReplacement: "A save was cut off right before its end. The new database is complete. The next sync puts it in place, as long as nothing else is using the iPod."
     case GateError.unreadableDatabase(let why): "The music database can't be read, so jacket won't touch it. (\(why))"
+    case GateError.unreadable(let path): "\(path) can't be read, so jacket can't tell whether there's music on the iPod. Nothing was changed. Unplug it, plug it in and try again. If that doesn't help, the disk may be failing."
+    case BackupError.unreadable(let path): "\(path.isEmpty ? "The volume" : path) can't be read, so there's no complete backup, and nothing was changed. Unplug the iPod, plug it in and try again. If that doesn't help, the disk may be failing."
     case GateError.unsupportedSignature(let n): "The database uses signature scheme \(n), which belongs to other models."
     case GateError.signatureMismatch: "The database's signature doesn't match this iPod's GUID. jacket won't write to it."
     case GateError.notReproducible(let at): "The database holds something jacket would change by accident (byte \(at)). jacket won't write to it."
@@ -299,7 +301,7 @@ func main() async throws {
         defer { lock.release() }
         // As in the app: no write without a backup.
         let backup: Backup
-        do { backup = try args.backups.create(of: pod) } catch { throw fail("The iPod couldn't be backed up, so nothing was changed. (\(error))") }
+        do { backup = try args.backups.create(of: pod) } catch { throw fail("The iPod couldn't be backed up, so nothing was changed. (\(describe(error)))") }
         let access = try access(pod) { try WriteAccess.initializing($0, named: name) }
         print("Set up. GUID \(access.guid).\nbackup from before: \(backup.id)")
 

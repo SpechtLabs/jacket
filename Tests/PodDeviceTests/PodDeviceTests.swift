@@ -184,6 +184,67 @@ import TestSupport
     }
 }
 
+/// A disk that doesn't answer isn't an empty one. Folders without the right to list them play the failing disk.
+@Suite struct UnreadableTests {
+    let s = Scratch()
+    func mode(_ url: URL, _ m: Int) throws { try FileManager.default.setAttributes([.posixPermissions: m], ofItemAtPath: url.path) }
+
+    @Test func aDatabaseOutOfSightIsNotAMissingOne() throws {
+        let pod = try FakePod.make(at: s.folder("pod")), l = pod.layout
+        try mode(l.itunes, 0)
+        #expect(throws: GateError.unreadable(l.database.path)) { try WriteAccess.checking(pod) }
+        #expect(throws: GateError.unreadable(l.database.path)) { try WriteAccess.initializing(pod, named: "x") }
+        try mode(l.itunes, 0o755)
+        _ = try WriteAccess.checking(pod)
+        // Nor is a save that was cut off and can't be read now.
+        let waiting = l.database.appendingPathExtension("jacket-tmp")
+        try FileManager.default.moveItem(at: l.database, to: waiting)
+        try mode(waiting, 0)
+        #expect(throws: GateError.unreadable(waiting.path)) { try WriteAccess.checking(pod) }
+        try mode(waiting, 0o644)
+        #expect(throws: GateError.unfinishedReplacement) { try WriteAccess.checking(pod) }
+    }
+
+    @Test func songsOutOfSightStopSettingUp() throws {
+        let pod = try FakePod.make(at: s.folder("pod")), l = pod.layout, inside = l.music.appending(path: "F00")
+        try FileManager.default.removeItem(at: l.database)
+        // Can be written to, so only the search stands in the way.
+        for folder in [l.music, inside] {
+            try mode(folder, 0o300)
+            #expect(throws: (any Error).self) { try WriteAccess.initializing(pod, named: "x") }
+            #expect(!FileManager.default.fileExists(atPath: l.database.path))
+            try mode(folder, 0o755)
+        }
+        #expect(throws: GateError.notEmpty) { try WriteAccess.initializing(pod, named: "x") }
+        for f in try FileManager.default.subpathsOfDirectory(atPath: l.music.path) where f.contains(".") { try FileManager.default.removeItem(at: l.music.appending(path: f)) }
+        try mode(inside, 0o300)
+        #expect(throws: GateError.unreadable(inside.path)) { try WriteAccess.initializing(pod, named: "x") }
+        // Without the folder there are no songs, and that's fine.
+        try mode(inside, 0o755)
+        try FileManager.default.removeItem(at: l.music)
+        _ = try WriteAccess.initializing(pod, named: "x")
+    }
+
+    @Test func aBackupIsCompleteOrFails() throws {
+        let pod = try FakePod.make(at: s.folder("pod")), l = pod.layout, store = BackupStore(folder: s.folder("backups"))
+        for (url, path) in [(l.itunes, "iPod_Control/iTunes"), (l.artwork, "iPod_Control/Artwork"), (l.database, "iPod_Control/iTunes/iTunesDB")] {
+            try mode(url, 0)
+            #expect(throws: BackupError.unreadable(path)) { try store.create(of: pod) }
+            // A copy of the whole disk goes on without it and says so.
+            #expect(try store.create(of: pod, scope: .everything).skipped == [path])
+            try mode(url, 0o755)
+        }
+        #expect(store.list(for: Sample.guid).allSatisfy { $0.scope == .everything })
+        // jacket only reads this one, so it doesn't stop a sync.
+        try mode(l.device, 0)
+        #expect(try store.create(of: pod).skipped == ["iPod_Control/Device"])
+        try mode(l.device, 0o755)
+        // A folder that isn't there has nothing to back up.
+        try FileManager.default.removeItem(at: l.artwork)
+        #expect(try store.create(of: pod).skipped.isEmpty)
+    }
+}
+
 @Suite struct BackupTests {
     @Test func copiesAndRestoresTheDatabases() throws {
         let s = Scratch(), pod = try FakePod.make(at: s.folder("pod")), store = BackupStore(folder: s.folder("backups"))

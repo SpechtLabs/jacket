@@ -186,10 +186,12 @@ public enum Wording {
         case GateError.signatureMismatch: "The signature of its music database doesn't belong to this iPod, so jacket can't be sure its own would be accepted."
         case GateError.notReproducible(let at): "Its music database holds something jacket doesn't know (at byte \(at)) and might damage."
         case GateError.unfinishedReplacement: "A save was cut off right before its end. Something else is using the iPod now; jacket finishes the save when that's over."
+        case GateError.unreadable: "jacket can't read a part of the iPod's disk, so it can't tell whether there's music on it. Nothing was changed. Unplug the iPod, plug it in and look again. If that doesn't help, the disk may be failing."
         case GateError.notEmpty: "There is music on it already."
         case GateError.changedSinceCheck: "It changed since jacket looked at it. Unplug it, plug it in and try again."
         case SyncError.alreadyRunning: "A sync with this iPod is running, or jacket is testing its disk. Try again when that's over."
         case BackupError.copyDiffers, BackupError.damaged: "Its music database couldn't be backed up without errors, so nothing was changed."
+        case BackupError.unreadable: "A part of the iPod's disk can't be read, so its databases couldn't be backed up. Nothing was changed. Unplug the iPod, plug it in and try again. If that doesn't help, the disk may be failing."
         default: "\(e)"
         }
     }

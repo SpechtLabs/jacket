@@ -23,6 +23,7 @@ Before the first change, jacket reads the iPod's database and writes it again in
 | The signature doesn't match | Another program wrote a database for a different iPod. Let Finder sync it once |
 | The database holds something jacket would change by accident | jacket doesn't know a part of it. [Open an issue](https://github.com/SpechtLabs/jacket/issues/new); this is how jacket learns |
 | The iPod is mounted read-only | The disk may be damaged. Check it in Disk Utility |
+| A part of the disk can't be read | jacket can't tell whether there's music on the iPod, or can't back up its databases. Unplug the iPod, plug it in and try again. If that doesn't help, the disk may be failing: [check it](diagnose.md), and copy what you need before you do anything else |
 | There's no music database, or the disk is empty | The iPod was erased or restored. On a classic, choose **Set Up This iPod**; that removes nothing. jacket can't do that on other models yet, see the next two lines |
 | This iPod's disk is empty, and jacket can't set up this model yet | The Finder can, by restoring it. That erases everything on the iPod |
 | This iPod has no music database, and jacket can't make the first one on this model yet | Its songs may still be there. Restoring it in the Finder would erase them, so copy what you need first |
