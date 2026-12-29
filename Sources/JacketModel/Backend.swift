@@ -95,15 +95,21 @@ public struct LiveBackend: Backend {
         }
     }
 
-    /// Reads an iPod and tries the gate. Changes nothing.
+    /// Tries the gate and reads the iPod.
     private static func look(_ pod: Pod) -> Device {
         var out = ConnectedPod(id: pod.id, name: pod.volumeName, volume: pod.layout.volume, state: nil, finderMaySync: pod.usb != nil)
+        // The gate comes first: it may finish a replacement of the database that a power cut stopped.
+        var refusal: (any Error)?
+        do { _ = try WriteAccess.checking(pod) } catch { refusal = error }
         if FileManager.default.fileExists(atPath: pod.layout.database.path) {
             out.state = try? PodState(reading: pod)
             out.name = out.state?.name ?? out.name
         }
-        do { _ = try WriteAccess.checking(pod) } catch GateError.noDatabase { out.problem = pod.isBlank ? .blank : .needsSetup } catch GateError.unreadableDatabase { out.problem = .unreadable } catch {
-            out.problem = out.state == nil ? .unreadable : .refused(Wording.gate(error))
+        switch refusal {
+        case nil: if out.state == nil { out.problem = .unreadable }
+        case GateError.noDatabase?: out.problem = pod.isBlank ? .blank : .needsSetup
+        case GateError.unreadableDatabase?: out.problem = .unreadable
+        case let error?: out.problem = out.state == nil ? .unreadable : .refused(Wording.gate(error))
         }
         return .pod(out)
     }
