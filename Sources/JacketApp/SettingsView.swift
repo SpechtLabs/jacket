@@ -18,6 +18,9 @@ struct SettingsView: View {
             Section {
                 Toggle("Leave smaller editions at home", isOn: $model.skipsSmallerEditions).disabled(model.isSyncing)
             } header: { Text("Editions") } footer: { Text("An album is a smaller edition if every recording on it is also on a fuller one.") }
+            Section {
+                Toggle("Sync when an iPod is connected", isOn: $model.syncsOnConnect)
+            } header: { Text("Before a sync") } footer: { Text("Works while jacket is open. The first sync of an iPod is always yours to start, and jacket asks before it removes many songs.") }
             Section("After a sync") {
                 Toggle("Eject the iPod when a sync finishes", isOn: $model.ejectsAfterSync)
                 Toggle("Show a notification", isOn: $model.notifies)

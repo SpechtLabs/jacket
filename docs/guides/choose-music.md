@@ -42,6 +42,17 @@ You can switch this off in **Settings > Editions**.
 
 Right-click a line in **Changes** and choose **Leave This Out of the Sync**. That's the same as changing the tick.
 
+## Sync when you plug it in
+
+Turn on **Settings > Sync when an iPod is connected**, and jacket reads your library again and starts the sync by itself. It works while jacket is open. An iPod that was plugged in before you opened jacket waits for **Sync**, so you can change the selection in peace.
+
+jacket still leaves these to you:
+
+- The first sync of an iPod, and everything that needs an answer: music from elsewhere, another library folder, the question about the Finder.
+- A sync that would remove more than 25 songs, or more than a quarter of what jacket put on the iPod. Maybe your library just isn't complete at the moment, so jacket shows the number and waits.
+
+While it reads the library, **Don't Sync** calls it off. Ticking or unticking something does too.
+
 ## Plan without the iPod
 
 You can tick and untick while the iPod is somewhere else. jacket remembers what was on it and shows the changes for the next time.
