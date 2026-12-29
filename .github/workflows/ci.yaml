@@ -83,8 +83,11 @@ jobs:
 
       # They make their own music, databases and disk images. The comparison
       # with libgpod needs Docker, which these runners don't have.
+      #
+      # `script` gives them a terminal. Without one, Swift keeps the results to
+      # itself until a whole group of tests is done, which can take ten minutes.
       - name: Test
-        run: swift test
+        run: script -q /dev/null swift test < /dev/null
 
       # The disk image as a release would make it, signed for nobody.
       - name: Build the disk image
