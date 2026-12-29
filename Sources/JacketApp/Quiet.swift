@@ -8,6 +8,7 @@ import SwiftUI
     private static var watcher: (any NSObjectProtocol)?
 
     static func begin() {
+        keepSavedFrames()
         for s in [SIGTRAP, SIGILL, SIGABRT, SIGSEGV, SIGBUS, SIGFPE] {
             signal(s) { number in
                 // Only calls that are allowed in a signal handler.
@@ -26,8 +27,29 @@ import SwiftUI
         NSApp.setActivationPolicy(.accessory)
         watcher = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: nil) { note in
             nonisolated(unsafe) let object = note.object
-            MainActor.assumeIsolated { if let w = object as? NSWindow, w.sheetParent == nil, w.frame.minX > -10_000 { w.setFrameOrigin(NSPoint(x: -20_000, y: 200)) } }
+            MainActor.assumeIsolated { if let w = object as? NSWindow, w.sheetParent == nil {
+                if !w.frameAutosaveName.isEmpty { w.setFrameAutosaveName("") }
+                if w.frame.minX > -10_000 { w.setFrameOrigin(NSPoint(x: -20_000, y: 200)) }
+            } }
         }
+    }
+
+    /// The app next opened by a person must not appear where a quiet run put its windows.
+    private static func keepSavedFrames() {
+        saved = frames()
+        atexit {
+            MainActor.assumeIsolated {
+                let d = UserDefaults.standard
+                for key in Quiet.frames().keys where Quiet.saved[key] == nil { d.removeObject(forKey: key) }
+                for (key, value) in Quiet.saved { d.set(value, forKey: key) }
+                d.synchronize()
+            }
+        }
+    }
+    private static var saved: [String: Any] = [:]
+    private static func frames() -> [String: Any] {
+        let domain = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
+        return (UserDefaults.standard.persistentDomain(forName: domain) ?? [:]).filter { $0.key.hasPrefix("NSWindow Frame") || $0.key.hasPrefix("NSSplitView") }
     }
 
     static var mainWindow: NSWindow? { NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0.styleMask.contains(.resizable) } }
