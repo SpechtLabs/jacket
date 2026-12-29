@@ -18,7 +18,7 @@ jacket was built for the iPod classic first. It can also write to most older iPo
 | iPod nano, first to fourth generation | 2005 to 2009 | Experimental |
 | iPod, first and second generation | 2001 to 2003 | No, FireWire only |
 | iPod nano, fifth to seventh generation | 2009 to 2017 | No, the signature isn't open |
-| iPod shuffle, all generations | 2005 to 2017 | No, macOS may empty it |
+| iPod shuffle, all generations | 2005 to 2017 | No, not until it's tested |
 | iPod touch | 2007 to 2022 | No, it has no disk mode |
 
 - "Yes" means that jacket is written for this model. The tests run on disk images laid out like an iPod.
@@ -72,7 +72,9 @@ They want a third signature, hashAB. libgpod can only make it with [a separate b
 
 ### iPod shuffle
 
-The file format is known: the shuffle plays what's listed in `iTunesSD` and needs no signature. The problem is the Mac. Another project synced a second-generation shuffle, plugged it in again, and [macOS deleted all 198 files](https://github.com/jvgomg/podkit/blob/abaf519a02d8dab100da627c2f4a3a3791aa760e/backlog/drafts/draft-022%20-%20macOS-Music.app-auto-sync-wipes-podkit-synced-iPods.md) and wrote an empty database. Turning off automatic syncing in the Music app may prevent it, but nobody has reported trying that, and jacket can't test it without a shuffle. Until someone can, jacket doesn't write to one.
+The shuffle plays what's listed in a file called `iTunesSD`. That format is known and needs no signature, so jacket could write it.
+
+The reason to wait is a single report. The podkit project filled a second-generation shuffle in August 2026, plugged it in again, and [found that macOS had removed the songs](https://github.com/jvgomg/podkit/blob/abaf519a02d8dab100da627c2f4a3a3791aa760e/backlog/drafts/draft-022%20-%20macOS-Music.app-auto-sync-wipes-podkit-synced-iPods.md). Turning off automatic syncing in the Music app may prevent that, but there's no report of anyone trying. Without a shuffle to test on, jacket leaves them alone.
 
 ### iPod touch
 

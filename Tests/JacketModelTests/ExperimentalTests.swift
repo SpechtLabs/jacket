@@ -42,7 +42,7 @@ import TestSupport
         #expect(!m.needsConsent && m.note("experimental") == nil)
     }
 
-    @Test(arguments: [("C031", "signature that jacket can't make"), ("A947", "deleting every song"), ("8541", "FireWire")]) func saysWhyNot(_ number: String, _ why: String) async throws {
+    @Test(arguments: [("C031", "signature that jacket can't make"), ("A947", "removing the songs"), ("8541", "FireWire")]) func saysWhyNot(_ number: String, _ why: String) async throws {
         let m = try await model(number)
         #expect(await wait { m.podPage.kind == .refused })
         #expect(m.podPage.text.contains(why) && !m.syncButton.isEnabled)

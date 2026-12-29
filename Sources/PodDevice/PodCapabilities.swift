@@ -40,7 +40,7 @@ extension PodModel.Generation {
         case fireWireOnly
         /// Checks a signature that can't be made from public knowledge alone.
         case closedSignature
-        /// macOS was seen emptying one that another program had filled.
+        /// There is one report of macOS emptying a shuffle that another program had filled.
         case emptiedByMacOS
     }
 
@@ -60,7 +60,7 @@ extension PodModel.Generation {
         return switch obstacle {
         case .fireWireOnly: "The \(name) syncs over FireWire only, which macOS no longer supports."
         case .closedSignature: "The \(name) only accepts a music database with a signature that jacket can't make."
-        case .emptiedByMacOS: "jacket doesn't fill the \(name). macOS was seen deleting every song from a shuffle that another app had filled, and jacket can't prevent that."
+        case .emptiedByMacOS: "jacket doesn't write to the \(name) yet. There's a report of macOS removing the songs that another app had put on a shuffle, and nobody has tested how to prevent it."
         case nil: "jacket can't write to the \(name)."
         }
     }
