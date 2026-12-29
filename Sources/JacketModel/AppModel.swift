@@ -210,7 +210,19 @@ public enum LibraryState: Sendable, Equatable {
         setTick(Array(Set(picked.flatMap(\.paths))), !picked.allSatisfy { $0.tick == .on }, name: picked.count == 1 ? picked[0].name : Wording.count(picked.count, "Row"), undo: undo)
     }
 
-    public func setAll(_ on: Bool, undo: UndoManager?) { setTick(library?.tracks.map(\.path) ?? [], on, name: "All", undo: undo) }
+    public func setAll(_ on: Bool, undo: UndoManager?) { setTick(library?.tracks.map(\.path) ?? [], on, name: "Everything", undo: undo) }
+
+    /// The list leaves nothing out: no search, no filter, and not just the albums or the singles.
+    public var showsWholeLibrary: Bool { (screen == .selection || screen == .artists) && search.isEmpty && !showsOnlyTicked && !showsOnlyChanges }
+    private var shownPaths: [String] { showsWholeLibrary ? library?.tracks.map(\.path) ?? [] : rows.flatMap(\.paths) }
+
+    /// What the buttons above the list say and can do.
+    public var selectionBar: SelectionBar {
+        let shown = shownPaths, on = shown.count { ticked.contains($0) }
+        return SelectionBar(on: on, of: shown.count, isWhole: showsWholeLibrary, canChange: canChangeTicks)
+    }
+    /// Ticks or unticks what the list shows, and nothing that a search or a filter hides.
+    public func setShown(_ on: Bool, undo: UndoManager?) { setTick(shownPaths, on, name: showsWholeLibrary ? "Everything" : "Shown", undo: undo) }
 
     static func find(_ ids: Set<String>, in rows: [SelectionRow]) -> [SelectionRow] {
         rows.flatMap { ids.contains($0.id) ? [$0] : find(ids, in: $0.children) }

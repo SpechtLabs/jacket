@@ -15,8 +15,8 @@ struct MenuCommands: Commands {
         }
         CommandGroup(after: .pasteboard) {
             Divider()
-            Button("Tick All") { model.setAll(true, undo: undo) }.disabled(!model.canChangeTicks || model.library == nil)
-            Button("Untick All") { model.setAll(false, undo: undo) }.disabled(!model.canChangeTicks || model.library == nil)
+            Button("Select Everything") { model.setAll(true, undo: undo) }.disabled(!model.canChangeTicks || model.library == nil)
+            Button("Select Nothing") { model.setAll(false, undo: undo) }.disabled(!model.canChangeTicks || model.library == nil)
         }
         CommandGroup(before: .sidebar) {
             Button("iPod") { model.show(.pod) }.keyboardShortcut("1")

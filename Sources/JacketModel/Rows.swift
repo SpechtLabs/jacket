@@ -31,6 +31,19 @@ public struct SelectionRow: Sendable, Identifiable, Hashable {
     }
 }
 
+/// "29 of 2,443 tracks selected", and the two buttons next to it.
+public struct SelectionBar: Sendable, Equatable {
+    public let text: String, all: String, none: String, canSelectAll: Bool, canSelectNone: Bool
+
+    init(on: Int, of count: Int, isWhole: Bool, canChange: Bool) {
+        text = "\(on.formatted(.number.locale(Wording.locale))) of \(Wording.count(count, isWhole ? "track" : "shown track")) selected"
+        all = isWhole ? "Select Everything" : "Select Shown"
+        none = isWhole ? "Select Nothing" : "Deselect Shown"
+        canSelectAll = canChange && on < count
+        canSelectNone = canChange && on > 0
+    }
+}
+
 public enum LibraryFilter: Sendable, Hashable { case artists, albums, singles }
 
 /// The tracks that the next sync touches, by path in the library.

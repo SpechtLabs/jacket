@@ -19,7 +19,8 @@ struct PodView: View {
                         PodDrawing(look: look, scale: scale, isOn: !isWaiting) { PodScreen(size: look.canvas) }
                             .accessibilityElement(children: .ignore).accessibilityLabel(model.podDescription).accessibilityAddTraits(.isImage)
                             .contextMenu { if !model.finishChoices.isEmpty { FinishMenu(model: model) } }
-                            .overlay(alignment: .bottom) { if isWaiting, look.plug != .none { WaitingCable(width: 61.8 * scale, isIn: page.kind != .waiting, isSmall: look.plug == .lightning).offset(y: cable + (page.kind == .waiting ? 14 : -height * 0.02)) } }
+                            // Behind the iPod, which hides the part of the plug that's inside.
+                            .background(alignment: .bottom) { if isWaiting, look.plug != .none { WaitingCable(width: 61.8 * scale, isIn: page.kind != .waiting, isSmall: look.plug == .lightning).offset(y: cable + (page.kind == .waiting ? 14 : -height * 0.02)) } }
                             .padding(.bottom, isWaiting ? cable : 0)
                         if !isWaiting, model.podFinish == nil, !model.finishChoices.isEmpty {
                             FinishMenu(model: model, title: "Which colour is it?").menuStyle(.button).controlSize(.small).fixedSize()

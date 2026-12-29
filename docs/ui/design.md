@@ -134,7 +134,7 @@ The Sync button's label is its state:
 | File | Choose Library Folder… | ⇧⌘O |
 | | Rescan Library | ⌘R |
 | Edit | Undo Tick Changes / Redo | ⌘Z / ⇧⌘Z |
-| | Tick All, Untick All | ⌘A then Space; menu items without shortcuts |
+| | Select Everything, Select Nothing (also above the list) | ⌘A then Space; menu items without shortcuts |
 | View | iPod, Selection, Changes, Past Syncs, Albums, Diagnostics | ⌘1 to ⌘6 |
 | | Show Only Changes | ⌥⌘C |
 | | Show Inspector | ⌥⌘I |

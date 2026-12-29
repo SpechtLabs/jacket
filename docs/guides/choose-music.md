@@ -12,6 +12,8 @@ The iPod ends up with what's ticked, and with the music that somebody else put t
 
 Tick an artist to take everything, or open the artist and tick single albums. A dash instead of a tick means "some of it". <kbd>Space</kbd> toggles the selected rows, and <kbd>⌘Z</kbd> takes a tick back.
 
+**Select Everything** and **Select Nothing** above the list tick or untick the whole library. During a search or on a page that shows only a part of it, they're called **Select Shown** and **Deselect Shown**, and what you can't see stays as it is.
+
 ![The selection: what's in the library on the left, what's on the iPod on the right](/images/selection-light.png)
 
 ![The selection: what's in the library on the left, what's on the iPod on the right](/images/selection-dark.png)
