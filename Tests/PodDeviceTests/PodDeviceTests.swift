@@ -225,42 +225,33 @@ import TestSupport
     }
 }
 
-@Suite struct GenerationTests {
-    @Test func fromProductAndModelNumber() {
-        func find(_ product: Int, _ number: String?) -> PodGeneration? { PodGeneration(product: product, modelNumber: number) }
-        // The product number is enough where it's unique; the nano 3 and 4 often have no model number on their disk.
-        #expect(find(0x1261, nil) == .classic && find(0x1262, nil) == .nano3 && find(0x1263, nil) == .nano4 && find(0x1204, nil) == .photo)
-        #expect(find(0x1209, nil) == .video5 && find(0x1209, "A448") == .video55 && find(0x1205, "9801") == .mini2)
-        // A classic stays one whatever a copied file on its disk says.
-        #expect(find(0x1261, "A448") == .classic && find(0x1261, "Z999") == .classic)
-        // Elsewhere a contradiction means that jacket can't tell.
-        #expect(find(0x1262, "C293") == nil && find(0x1209, "B261") == nil)
-        #expect(find(0x1262, "Z999") == .nano3)
-        // Sources disagree about these numbers.
-        for p in [0x1202, 0x1206, 0x1207, 0x1208] { #expect(find(p, nil) == nil && find(p, "A002") == .video5) }
-        #expect(find(0x1290, nil) == nil)
-        // The ones that share a number need the same from jacket, so taking the first is fine.
-        #expect(PodGeneration.mini1.capabilities == PodGeneration.mini2.capabilities && PodGeneration.video5.capabilities == PodGeneration.video55.capabilities)
-    }
-
-    @Test func aDeviceThatContradictsItsDiskIsRefused() throws {
+@Suite struct CapabilityTests {
+    /// The device is believed before a file on its disk, and an unknown device isn't written to.
+    @Test func theProductNumberDecides() throws {
         let image = try DiskImage(.fat32)
         try FakePod.make(at: image.volume, model: "C293")
         func look(_ product: Int) throws -> Pod { try #require(Pod(at: image.volume) { _ in USBIdentity(vendorID: USBIdentity.apple, productID: product, serialNumber: Sample.guid.description) }) }
-        _ = try WriteAccess.checking(look(0x1261))
-        #expect(throws: GateError.unsupportedModel) { try WriteAccess.checking(look(0x1262)) }
-        #expect(throws: GateError.unsupportedModel) { try WriteAccess.checking(look(0x1290)) }
-        #expect(try look(0x1262).modelName == "iPod")
+        #expect(try !WriteAccess.checking(look(0x1261)).capabilities.isExperimental)
+        #expect(try WriteAccess.checking(look(0x1262)).capabilities == PodModel.Generation.nano3.capabilities)
+        // This one wants no signature, and the database has one.
+        #expect(throws: GateError.unsupportedSignature(1)) { try WriteAccess.checking(look(0x1209)) }
+        #expect(throws: GateError.unsupportedGeneration(.nano5)) { try WriteAccess.checking(look(0x1265)) }
+        for p in [0x1206, 0x1290] { #expect(throws: GateError.unsupportedModel) { try WriteAccess.checking(look(p)) } }
+    }
+
+    /// If only the family is certain, that has to be enough to know what it needs.
+    @Test func sharedProductNumbersNeedTheSame() {
+        for g in PodModel.Generation.allCases { for c in g.candidates { #expect(c.capabilities == g.capabilities, "\(g)") } }
     }
 
     /// Sizes in bytes, as libgpod's table and real iPods' own descriptions give them.
     @Test func coverSizes() {
-        func sizes(_ g: PodGeneration) -> [UInt32: Int] { Dictionary(uniqueKeysWithValues: g.capabilities!.artwork.map { ($0.id, $0.byteCount) }) }
+        func sizes(_ g: PodModel.Generation) -> [UInt32: Int] { Dictionary(uniqueKeysWithValues: g.capabilities!.artwork.map { ($0.id, $0.byteCount) }) }
         #expect(sizes(.photo) == [1016: 39200, 1017: 6272])
-        #expect(sizes(.video5) == [1028: 20000, 1029: 80000] && sizes(.video55) == sizes(.video5))
+        #expect(sizes(.fifth) == [1028: 20000, 1029: 80000])
         #expect(sizes(.nano1) == [1027: 20000, 1031: 3528] && sizes(.nano2) == sizes(.nano1))
         #expect(sizes(.nano3) == [1055: 32768, 1060: 204_800, 1061: 6160, 1068: 32768])
         #expect(sizes(.nano4) == [1055: 32768, 1068: 32768, 1071: 115_200, 1074: 5000, 1078: 12800, 1084: 115_200])
-        for g in [PodGeneration.third, .fourth, .mini1, .mini2] { #expect(sizes(g).isEmpty) }
+        for g in [PodModel.Generation.third, .fourth, .miniAny] { #expect(sizes(g).isEmpty) }
     }
 }

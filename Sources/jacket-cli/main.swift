@@ -90,7 +90,7 @@ func describe(_ e: any Error) -> String {
     switch e {
     case let e as Failure: e.text
     case GateError.noGUID: "The iPod's FireWire GUID can't be found, so its database can't be signed."
-    case GateError.unsupportedModel: "jacket can't tell which model this is, or the disk seems to come from another one. It won't write to it."
+    case GateError.unsupportedModel: "jacket can't tell which iPod this is, so it won't write to it."
     case GateError.unsupportedGeneration(let g): g.refusal
     case GateError.needsFinderSetup: "There's no music database, and on this model jacket doesn't make the first one. Set the iPod up in the Finder first."
     case SyncError.needsConsent: "jacket was never tried on a real iPod of this model. It was only checked on disk images. The databases are backed up before a sync, the songs aren't. To try it, add --experimental."
@@ -116,7 +116,7 @@ func showBasics(_ pod: Pod) {
     print("\(pod.modelName), \(pod.volumeName)")
     print("  model number  \(pod.modelNumber ?? "unknown")")
     print("  GUID          \(pod.guid?.description ?? "not found")\(pod.guidSource.map { " (from \($0.rawValue))" } ?? "")")
-    if let g = pod.generation { print("  support       \(g.capabilities.map { $0.isExperimental ? "experimental, never tried on this model" : "yes" } ?? "no")") }
+    if pod.model != .unknown { print("  support       \(pod.model.generation.capabilities.map { $0.isExperimental ? "experimental, never tried on this model" : "yes" } ?? "no")") }
     print("  file system   \(pod.filesystem.rawValue)\(pod.isReadOnly ? ", read-only" : "")")
     print("  space         \(size(pod.freeSpace)) free of \(size(pod.capacity))")
 }

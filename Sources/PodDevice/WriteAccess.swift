@@ -5,10 +5,10 @@ import PodDB
 public enum GateError: Error, Equatable, Sendable {
     /// The device didn't give a usable FireWire GUID.
     case noGUID
-    /// A USB iPod that jacket can't place, because it's unknown or its disk belongs to another model.
+    /// A USB iPod that jacket can't place.
     case unsupportedModel
-    /// A known model that jacket can't write to; ``PodGeneration/obstacle`` says why.
-    case unsupportedGeneration(PodGeneration)
+    /// A known model that jacket can't write to; ``PodModel/Generation/obstacle`` says why.
+    case unsupportedGeneration(PodModel.Generation)
     case readOnlyVolume
     /// There's no database. An empty iPod has to be set up on purpose, see ``WriteAccess/initializing(_:named:)``.
     case noDatabase
@@ -31,7 +31,9 @@ extension Pod {
     /// Throws if jacket can't write to this model.
     var supportedCapabilities: PodCapabilities {
         get throws {
-            guard let generation else { throw GateError.unsupportedModel }
+            // A folder or disk image that doesn't say what it is counts as a classic; its signature has to prove that.
+            let generation = usb == nil && model.generation == .unknown ? .classicAny : model.generation
+            guard generation != .unknown else { throw GateError.unsupportedModel }
             guard let c = generation.capabilities else { throw GateError.unsupportedGeneration(generation) }
             return c
         }

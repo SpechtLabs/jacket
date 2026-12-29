@@ -60,7 +60,7 @@ import TestSupport
         try whole.detach()
 
         // The other models share two ways of writing: with a cover for every song, and without covers. One of each is enough for every step.
-        let everyStep = ProcessInfo.processInfo.environment["JACKET_ALL_STEPS"] != nil && (model == nil || model!.generation == .video5 || model!.generation == .mini2)
+        let everyStep = ProcessInfo.processInfo.environment["JACKET_ALL_STEPS"] != nil && (model == nil || model!.generation == .fifth || model!.generation == .mini2)
         let picks = everyStep ? Array(1...steps) : Array(stride(from: 1, through: steps, by: max(1, steps / (model == nil ? 12 : 2))))
         let states = Counter()
         try await withThrowingTaskGroup(of: Void.self) { group in

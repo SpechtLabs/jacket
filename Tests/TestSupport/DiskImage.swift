@@ -90,7 +90,7 @@ public enum FakePod {
         try Data("ModelNumStr: x\(model)\nFirewireGuid: 0x\(guid)\nvisibleBuildID: 0x02058000 (2.0.5)\n".utf8).write(to: layout.device.appending(path: "SysInfo"))
         var db = Sample.database(foreignTracks)
         for t in db.tracks { try Data((Array("foreign \(t.id) ".utf8) + [UInt8](repeating: 7, count: t.fileSize)).prefix(t.fileSize)).write(to: layout.file(t.path)!) }
-        let signature = Pod(at: volume)!.generation?.capabilities?.signature ?? .hash58
+        let signature = Pod(at: volume)!.model.generation.capabilities?.signature ?? .hash58
         try Data(db.serialized(signedFor: signature.signer(guid))).write(to: layout.database)
         try Data("prefs".utf8).write(to: layout.itunes.appending(path: "iTunesPrefs"))
         return Pod(at: volume)!

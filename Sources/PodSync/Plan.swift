@@ -173,7 +173,7 @@ public struct SyncPlan: Sendable {
 
         let removing = removals.reduce(Int64(0)) { $0 + Int64($1.bytes) } + replacedBytes, adding = additions.reduce(Int64(0)) { $0 + Int64($1.bytes) }
         // Where every song needs its own copy of the cover, covers add up.
-        let perCover = pod.generation?.capabilities?.artworkBytesPerTrack ?? 0
+        let perCover = pod.model?.generation.capabilities?.artworkBytesPerTrack ?? 0
         let covers = perCover == 0 ? 0 : additions.filter { if case .add(let t, _, nil) = $0.kind { t.cover != nil } else { false } }.count * perCover
         let other = startFresh ? 0 : pod.otherTracks.reduce(Int64(0)) { $0 + Int64($1.size) }
         space = SpaceForecast(capacity: pod.capacity, staying: ours.reduce(Int64(0)) { $0 + Int64($1.size) } - (removing - (startFresh ? pod.otherTracks.reduce(Int64(0)) { $0 + Int64($1.size) } : 0)),

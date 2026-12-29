@@ -15,7 +15,7 @@ struct PodView: View {
             let height = min(isWaiting ? 370 : isTight ? 300 : 430, max(250, (g.size.height - 72) / (isWaiting ? 1.18 : 1))), cable = height * 0.6 * 0.265
             ScrollView {
                 HStack(alignment: .center, spacing: g.size.width > 860 ? 64 : isTight ? 26 : 36) {
-                    PodDrawing(height: height, isBlack: model.podState?.isBlack ?? false, isOn: !isWaiting) { PodScreen() }
+                    PodDrawing(height: height, isBlack: model.podState?.model?.colour == .black, isOn: !isWaiting) { PodScreen() }
                         .overlay(alignment: .bottom) { if isWaiting { WaitingCable(width: height * 0.6, isIn: page.kind != .waiting).offset(y: cable + (page.kind == .waiting ? 14 : -height * 0.02)) } }
                         .padding(.bottom, isWaiting ? cable : 0)
                         .animation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.2), value: isWaiting)

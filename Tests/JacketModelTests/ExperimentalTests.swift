@@ -21,7 +21,7 @@ import TestSupport
     @Test func asksOnceBeforeTheFirstSync() async throws {
         let preferences = Preferences(inMemory: ()), m = try await model("A002", preferences)
         #expect(await wait { m.podPage.kind == .experimental })
-        #expect(m.podPage.text.contains("never tried on a real iPod (5th generation)") && !m.syncButton.isEnabled)
+        #expect(m.podPage.text.contains("never tried on a real iPod 30 GB (5th generation)") && !m.syncButton.isEnabled)
         m.sync()
         #expect(!m.isSyncing)
         m.show(.changes)

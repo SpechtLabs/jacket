@@ -47,7 +47,7 @@ If an experimental iPod has no music database, set it up in the Finder first. ja
 
 The same for all of them: the database is `iPod_Control/iTunes/iTunesDB`, covers are in `iPod_Control/Artwork`, and MP3 and AAC play up to 320 kbit/s and 48 kHz. Apple Lossless goes up to 16 bit and 48 kHz.
 
-jacket uses the music folders that are there. It goes by the USB product number and the model number on the iPod's disk. If they contradict each other, or if the product number is one of 1202 and 1206 to 1208, which sources read differently, and there's no model number, jacket doesn't write.
+jacket uses the music folders that are there. The USB product number decides what an iPod is; what its disk says about the model only adds details, since those files get copied. Sources read the product numbers 1206 to 1208 differently, so jacket doesn't write to an iPod with one of them.
 
 ### Known traps
 

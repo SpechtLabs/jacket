@@ -24,7 +24,7 @@ Before the first change, jacket reads the iPod's database and writes it again in
 | The database holds something jacket would change by accident | jacket doesn't know a part of it. [Open an issue](https://github.com/SpechtLabs/jacket/issues/new); this is how jacket learns |
 | The iPod is mounted read-only | The disk may be damaged. Check it in Disk Utility |
 | There's no music database, or the disk is empty | The iPod was erased or restored. On a classic, choose **Set Up This iPod**; that removes nothing. Set up any other model in the Finder first |
-| jacket can't tell which model this is | The USB product number and the model number on the disk don't match, or the model is new to jacket. [Open an issue](https://github.com/SpechtLabs/jacket/issues/new) with what `jacket-cli ipods` prints, without the GUID |
+| jacket can't tell which iPod this is | It has a USB product number that jacket doesn't know. [Open an issue](https://github.com/SpechtLabs/jacket/issues/new) with what `jacket-cli ipods` prints, without the GUID |
 
 In all of these cases nothing on the iPod has changed.
 

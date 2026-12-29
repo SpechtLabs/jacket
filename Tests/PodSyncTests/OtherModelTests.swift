@@ -8,14 +8,14 @@ import TestSupport
 
 /// One iPod of every generation that jacket can write to but was never tried on.
 struct Experimental: Sendable, CustomTestStringConvertible {
-    let number: String, generation: PodGeneration
-    var testDescription: String { generation.name }
+    let number: String, generation: PodModel.Generation
+    var testDescription: String { PodModel(generation).name }
     static let all: [Experimental] = [
         Experimental(number: "9244", generation: .third),
         Experimental(number: "9282", generation: .fourth),
         Experimental(number: "9829", generation: .photo),
-        Experimental(number: "A002", generation: .video5),
-        Experimental(number: "A448", generation: .video55),
+        Experimental(number: "A002", generation: .fifth),
+        Experimental(number: "A448", generation: .fifthLate),
         Experimental(number: "9160", generation: .mini1),
         Experimental(number: "9801", generation: .mini2),
         Experimental(number: "A005", generation: .nano1),
@@ -27,16 +27,16 @@ struct Experimental: Sendable, CustomTestStringConvertible {
 
 @Suite struct OtherModelTests {
     @Test func theListIsComplete() {
-        let supported = PodGeneration.allCases.filter { $0.capabilities != nil }
-        #expect(Set(supported) == Set(Experimental.all.map(\.generation) + [.classic]))
+        let supported = PodModel.Generation.allCases.filter { $0.capabilities != nil }
+        #expect(Set(supported) == Set(Experimental.all.map(\.generation) + [.classic2007, .classic2008, .classic2009, .classicAny, .miniAny, .fifthAny]))
         // Every model either has what jacket needs or a reason why not, and only the classic counts as known to work.
-        #expect(PodGeneration.allCases.allSatisfy { ($0.capabilities == nil) == ($0.obstacle != nil) })
-        #expect(supported.filter { !$0.capabilities!.isExperimental } == [.classic])
+        #expect(PodModel.Generation.allCases.allSatisfy { $0 == .unknown || ($0.capabilities == nil) == ($0.obstacle != nil) })
+        #expect(supported.filter { !$0.capabilities!.isExperimental }.allSatisfy { $0.family == .classic })
     }
 
     @Test(arguments: Experimental.all) func wholeSyncs(_ m: Experimental) async throws {
         let b = try Bench(model: m.number), needs = try #require(m.generation.capabilities), foreign = try b.database.tracks
-        #expect(b.pod.generation == m.generation && b.pod.modelName == m.generation.name)
+        #expect(b.pod.model.generation == m.generation)
         // Nothing happens before someone agreed.
         let untouched = try DurableFiles.contents(b.pod.layout.database)
         await #expect(throws: SyncError.needsConsent) { try await b.sync() }
@@ -99,10 +99,10 @@ struct Experimental: Sendable, CustomTestStringConvertible {
         let classic = try Bench(), video = try Bench(model: "A002"), l = try await classic.scan()
         let state = try classic.state
         var other = state
-        other.generation = .video5
+        other.model = PodModel(.fifth)
         let a = SyncPlan(classic.selection(l), for: state).space.freeAfter, c = SyncPlan(classic.selection(l), for: other).space.freeAfter
         #expect(a - c == Int64(8 * (100 * 200 + 200 * 400)))
-        other.generation = .mini2
+        other.model = PodModel(.mini2)
         #expect(SyncPlan(classic.selection(l), for: other).space.freeAfter == a)
         _ = video
     }
@@ -165,14 +165,14 @@ struct Experimental: Sendable, CustomTestStringConvertible {
 
     @Test func refusals() throws {
         let s = Scratch()
-        for (number, g) in [("8541", PodGeneration.first), ("8737", .second), ("C031", .nano5), ("C525", .nano6), ("9724", .shuffle1), ("A947", .shuffle2), ("C306", .shuffle3), ("C584", .shuffle4)] {
+        for (number, g) in [("8541", PodModel.Generation.first), ("8737", .second), ("C031", .nano5), ("C525", .nano6), ("D475", .nano7), ("9724", .shuffle1), ("A947", .shuffle2), ("C306", .shuffle3), ("C584", .shuffle4)] {
             let pod = try FakePod.make(at: s.folder(number), model: number)
-            #expect(pod.generation == g)
+            #expect(pod.model.generation == g)
             #expect(throws: GateError.unsupportedGeneration(g)) { try WriteAccess.checking(pod) }
             #expect(throws: GateError.unsupportedGeneration(g)) { try WriteAccess.initializing(pod, named: "x") }
             let store = BackupStore(folder: s.folder("backups")), backup = try store.create(of: pod)
             #expect(throws: GateError.unsupportedGeneration(g)) { try store.restore(backup, to: pod) }
-            #expect(g.refusal.contains(g.name))
+            #expect(g.refusal.contains(PodModel(g).name))
         }
     }
 

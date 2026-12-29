@@ -127,7 +127,7 @@ import TestSupport
         try FakeLibrary.blue.write(to: c.volume.appending(path: "cover.png"))
         for e in ["m4a", "mp3"] { try Data(count: 5000).write(to: c.volume.appending(path: "source." + e)) }
         _ = try reference("create", "/ipod/cover.png", on: c.volume, model: m.number)
-        #expect(Pod(at: c.volume)?.generation == m.generation)
+        #expect(Pod(at: c.volume)?.model.generation == m.generation)
         _ = try WriteAccess.checking(c.pod)
         let folders = try FileManager.default.contentsOfDirectory(atPath: c.pod.layout.music.path).filter { $0.hasPrefix("F") }.count
         try await c.sync()

@@ -110,9 +110,8 @@ public struct PodState: Sendable, Codable, Hashable {
     public var guid: FireWireGUID?
     public var name: String
     public var modelName: String
-    public var isBlack: Bool?
-    /// Nil if it isn't known, also for iPods that an older version of jacket remembered.
-    public var generation: PodGeneration?
+    /// Which iPod it is. Nil in states saved before jacket knew that.
+    public var model: PodModel?
     public var capacity: Int64, freeSpace: Int64
     public var tracks: [PodTrack]
     public var libraryRoot: String?
@@ -125,7 +124,7 @@ public struct PodState: Sendable, Codable, Hashable {
     public var jacketTracks: [PodTrack] { tracks.filter { $0.record != nil } }
     public var otherTracks: [PodTrack] { tracks.filter { $0.record == nil } }
     /// jacket's support for this model was never tried on a device.
-    public var isExperimental: Bool { generation?.capabilities?.isExperimental ?? false }
+    public var isExperimental: Bool { model?.generation.capabilities?.isExperimental ?? false }
     /// The person has to agree before the first sync with such a model.
     public var needsConsent: Bool { isExperimental && lastSync == nil && !tracks.contains { $0.record != nil } }
 
@@ -147,8 +146,7 @@ public struct PodState: Sendable, Codable, Hashable {
         guid = pod.guid
         name = database.deviceName.isEmpty ? pod.volumeName : database.deviceName
         modelName = pod.modelName
-        isBlack = pod.isBlack
-        generation = pod.generation
+        model = pod.model
         capacity = pod.capacity
         freeSpace = pod.currentFreeSpace()
         tracks = database.tracks.map { t in

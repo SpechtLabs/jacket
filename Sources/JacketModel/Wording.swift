@@ -160,7 +160,7 @@ public enum Wording {
     static func gate(_ e: any Error) -> String {
         switch e {
         case GateError.noGUID: "Its serial number can't be read, and without it the iPod wouldn't accept new music."
-        case GateError.unsupportedModel: "jacket can't tell which model this is, or the disk seems to come from another one."
+        case GateError.unsupportedModel: "jacket can't tell which iPod this is."
         case GateError.unsupportedGeneration(let g): g.refusal
         case GateError.unsupportedSignature: "Its music database is signed in a way that doesn't belong to this model."
         case GateError.needsFinderSetup: "It has no music database yet. On this model jacket doesn't make the first one. Set the iPod up in the Finder, then come back."
