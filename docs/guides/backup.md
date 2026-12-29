@@ -23,7 +23,9 @@ jacket-cli backups /Volumes/IPOD
 jacket-cli restore /Volumes/IPOD <backup>
 ```
 
-It puts the databases back and lists the songs they mention that aren't on the iPod any more. It can't bring those files back. Sync afterwards to fill the gaps.
+It first backs up the databases that are on the iPod now and prints the name of that backup, so you can go back again. If they can't be read, it stops before it changes anything. Add `--without-backup` to restore anyway; the present databases are lost then.
+
+Then it puts the old databases back and lists the songs they mention that aren't on the iPod any more. It can't bring those files back. Sync afterwards to fill the gaps.
 
 ## Save the songs too
 

@@ -15,7 +15,7 @@ jacket-cli: puts a music library on an iPod
   jacket-cli diagnose <volume>           how the iPod is doing: disk, connection, firmware, music data; changes nothing
   jacket-cli backup <volume>             copies the databases to the Mac (--everything: the whole disk)
   jacket-cli backups <volume>            lists the backups of an iPod
-  jacket-cli restore <volume> <backup>   puts the databases of a backup back
+  jacket-cli restore <volume> <backup>   puts the databases of a backup back; backs up the present ones first
   jacket-cli initialize <volume> <name>  sets up an iPod classic without any music
   jacket-cli plan <volume> <library>     shows what a sync would do
   jacket-cli sync <volume> <library>     does it
@@ -30,6 +30,7 @@ tracks jacket put there earlier and that aren't selected are removed. Music from
   --no-artwork           leave out covers
   --no-read-back         don't read copied files back from the iPod
   --experimental         sync although jacket was never tried on this model; only needed the first time
+  --without-backup       with restore: go on even if the present databases can't be backed up
   --read-test <kind>     with diagnose: also reads songs from the disk; quick (about a minute) or full (everything, hours)
   --json                 with diagnose: prints the report as JSON
   --anonymous            with diagnose: leaves out the serial number, the GUID and the volume's name
@@ -58,7 +59,7 @@ struct Arguments {
                 guard i < list.endIndex else { throw fail("\(a) needs a value") }
                 if a == "--only" { only.append(list[i]) } else { options[a] = list[i] }
                 i += 1
-            case "--everything", "--start-fresh", "--no-artwork", "--no-read-back", "--experimental", "--json", "--anonymous": flags.insert(a)
+            case "--everything", "--start-fresh", "--no-artwork", "--no-read-back", "--experimental", "--without-backup", "--json", "--anonymous": flags.insert(a)
             default:
                 guard !a.hasPrefix("-") else { throw fail("unknown option \(a)") }
                 values.append(a)
@@ -289,6 +290,13 @@ func main() async throws {
         let lock = try PodLock(guid, folder: args.work)
         defer { lock.release() }
         guard let b = args.backups.list(for: guid).first(where: { $0.id == id }) else { throw fail("There's no backup \(id).") }
+        // Before anything is written, so that this can be undone. A damaged database is copied as it is; only a disk that can't be read stops it.
+        do { print("backup from before: \(try args.backups.create(of: pod, sparing: b).id)") } catch {
+            guard args.flags.contains("--without-backup") else {
+                throw fail("What's on the iPod now couldn't be backed up, so nothing was changed. (\(describe(error)))\nTo restore anyway and lose the present databases, add --without-backup.")
+            }
+            warn("What's on the iPod now couldn't be backed up. Going on without. (\(describe(error)))")
+        }
         let missing = try args.backups.restore(b, to: pod)
         print("Databases of \(id) are back.")
         if !missing.isEmpty { print("\(missing.count) files they mention are no longer on the iPod:\n" + missing.map { "  " + $0 }.joined(separator: "\n")) }

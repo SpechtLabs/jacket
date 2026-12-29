@@ -49,7 +49,8 @@ public struct BackupStore: Sendable {
     private static let needed = ["iPod_Control/iTunes", "iPod_Control/Artwork", "iPod_Control/jacket"]
 
     /// Copies, flushes, reads the copy again and compares hashes. The backup appears under its name only when all is well.
-    public func create(of pod: Pod, scope: Backup.Scope = .databases, now: Date = .now, progress: (@Sendable (_ file: String, _ bytesDone: Int) -> Void)? = nil) throws -> Backup {
+    /// `sparing` is a backup that must not make room for the new one, because it's about to be restored.
+    public func create(of pod: Pod, scope: Backup.Scope = .databases, sparing: Backup? = nil, now: Date = .now, progress: (@Sendable (_ file: String, _ bytesDone: Int) -> Void)? = nil) throws -> Backup {
         guard let guid = pod.guid else { throw BackupError.noGUID }
         let manager = FileManager.default
         let stamp = now.formatted(Date.ISO8601FormatStyle(dateSeparator: .dash, timeSeparator: .omitted, includingFractionalSeconds: true, timeZone: .gmt)).replacingOccurrences(of: ":", with: "")
@@ -97,7 +98,7 @@ public struct BackupStore: Sendable {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try DurableFiles.replace(partial.appending(path: "manifest.json"), with: [UInt8](encoder.encode(backup)))
             try manager.moveItem(at: partial, to: final)
-            prune(guid)
+            prune(guid, sparing: sparing)
             return backup
         } catch {
             try? manager.removeItem(at: partial)
@@ -159,9 +160,9 @@ public struct BackupStore: Sendable {
         return database.tracks.map(\.path).filter { p in layout.file(p).map { !FileManager.default.fileExists(atPath: $0.path) } ?? true }
     }
 
-    private func prune(_ guid: FireWireGUID) {
+    private func prune(_ guid: FireWireGUID, sparing: Backup?) {
         let old = list(for: guid).filter { $0.scope == .databases }
         guard old.count > keep else { return }
-        for b in old.dropFirst(keep - 1).dropLast() { try? FileManager.default.removeItem(at: location(of: b)) }
+        for b in old.dropFirst(keep - 1).dropLast() where b.id != sparing?.id { try? FileManager.default.removeItem(at: location(of: b)) }
     }
 }

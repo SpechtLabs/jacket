@@ -263,6 +263,14 @@ import TestSupport
         _ = try WriteAccess.checking(pod)
     }
 
+    @Test func theBackupToRestoreIsNotCleanedUp() throws {
+        let s = Scratch(), pod = try FakePod.make(at: s.folder("pod")), store = BackupStore(folder: s.folder("backups"), keep: 3)
+        let made = try (0..<3).map { try store.create(of: pod, now: Date(timeIntervalSince1970: 1_700_000_000 + Double($0))) }
+        let new = try store.create(of: pod, sparing: made[1], now: Date(timeIntervalSince1970: 1_700_000_009))
+        #expect(store.list(for: Sample.guid) == [new, made[2], made[1], made[0]])
+        try store.restore(made[1], to: pod)
+    }
+
     @Test func noticesDamageAndOtherDevices() throws {
         let s = Scratch(), pod = try FakePod.make(at: s.folder("pod")), store = BackupStore(folder: s.folder("backups"))
         let backup = try store.create(of: pod)

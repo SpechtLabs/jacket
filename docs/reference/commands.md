@@ -18,7 +18,7 @@ permalink: /reference/commands/
 | `backups <volume>` | Lists the backups of this iPod | |
 | `plan <volume> <library>` | Shows what a sync would do | |
 | `sync <volume> <library>` | Syncs | yes |
-| `restore <volume> <backup>` | Puts the databases of a backup back | yes |
+| `restore <volume> <backup>` | Backs up the present databases, then puts the ones of a backup back | yes |
 | `initialize <volume> <name>` | Sets up an iPod classic without any music | yes |
 | `eject <volume>` | Ejects it | |
 
@@ -33,6 +33,7 @@ permalink: /reference/commands/
 | `--experimental` | `sync` | Goes ahead on a model that jacket was never tried on. Only needed for the first sync |
 | `--no-read-back` | `sync` | Doesn't read copied files back to compare them. Faster |
 | `--everything` | `backup` | Copies the whole disk |
+| `--without-backup` | `restore` | Goes on even if the present databases can't be backed up. They're lost then |
 | `--read-test <kind>` | `diagnose` | Also reads songs from the disk: `quick` for about a minute, `full` for all of them. <kbd>Ctrl</kbd>+<kbd>C</kbd> ends it and still prints the report |
 | `--json` | `diagnose` | Prints the report as JSON |
 | `--anonymous` | `diagnose` | Leaves out the serial number, the GUID and the volume's name |
