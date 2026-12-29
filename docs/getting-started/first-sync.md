@@ -35,7 +35,7 @@ jacket opens **Selection**, a table with your whole library. Everything is ticke
 
 ## Pick one album
 
-Choose **Untick All** from the Edit menu, then tick a single album. The column **On the iPod as** tells you what happens to it: a FLAC becomes Apple Lossless with the same audio, an MP3 stays an MP3.
+Click **Select Nothing** above the list, then tick a single album. The column **On the iPod as** tells you what happens to it: a FLAC becomes Apple Lossless with the same audio, an MP3 stays an MP3.
 
 ![The selection: what's in the library on the left, what's on the iPod on the right](/images/selection-light.png)
 

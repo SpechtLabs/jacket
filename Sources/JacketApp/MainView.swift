@@ -83,6 +83,7 @@ private struct MainSplit: View {
             GeometryReader { g in
                 VStack(spacing: 0) {
                     NoteStack()
+                    if model.isLibraryScreen { SelectionButtons() }
                     detail.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }.frame(width: g.size.width, height: g.size.height)
             }
@@ -182,6 +183,27 @@ private struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+    }
+}
+
+/// How much is ticked, and the buttons for all of it at once.
+private struct SelectionButtons: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.undoManager) private var undo
+    var body: some View {
+        let bar = model.selectionBar
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(bar.text).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                Spacer(minLength: 8)
+                Button(bar.all) { model.setShown(true, undo: undo) }.disabled(!bar.canSelectAll)
+                Button(bar.none) { model.setShown(false, undo: undo) }.disabled(!bar.canSelectNone)
+            }
+            .controlSize(.small).tint(.primary).fixedSize(horizontal: false, vertical: true)
+            .help(model.canChangeTicks ? "" : AppModel.lockedHelp)
+            .padding(.horizontal, 16).padding(.vertical, 7)
+            Divider()
+        }
     }
 }
 

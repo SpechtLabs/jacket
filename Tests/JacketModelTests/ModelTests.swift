@@ -210,6 +210,26 @@ import Testing
         m.finishTrackAndQuit()
         #expect(await wait { quit } && !m.isSyncing && m.mayQuit())
     }
+    @Test func theButtonsAboveTheListChangeWhatItShows() async throws {
+        let m = await ready(.changes), all = Set(m.library!.tracks.map(\.path)), undo = UndoManager()
+        m.show(.selection)
+        m.setShown(false, undo: undo)
+        #expect(m.selectionBar.text.hasPrefix("0 of ") && m.selectionBar.none == "Select Nothing" && !m.selectionBar.canSelectNone && m.selectionBar.canSelectAll)
+        #expect(m.library!.tracks.allSatisfy { !m.isTicked($0) })
+        // A search limits them to what it finds.
+        m.search = m.catalog.artists[0].name
+        let found = Set(m.rows.flatMap(\.paths))
+        #expect(!found.isEmpty && found.count < all.count && m.selectionBar.all == "Select Shown")
+        m.setShown(true, undo: undo)
+        #expect(Set(m.library!.tracks.filter(m.isTicked).map(\.path)) == found && !m.selectionBar.canSelectAll)
+        m.search = ""
+        // So does a page with only a part of the library.
+        m.show(.albums)
+        #expect(!m.showsWholeLibrary && m.selectionBar.all == "Select Shown")
+        m.show(.selection)
+        m.setShown(true, undo: undo)
+        #expect(m.library!.tracks.allSatisfy(m.isTicked) && !m.selectionBar.canSelectAll)
+    }
     @Test func anUnknownPodIsLeftAloneUntilSomeoneDecides() async {
         let m = await ready(.unknownPod)
         #expect(await wait { m.podPage.kind == .stranger && m.firstContact?.keepingFits == true && m.library != nil })
