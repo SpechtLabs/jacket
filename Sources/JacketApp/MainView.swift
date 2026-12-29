@@ -75,12 +75,19 @@ private struct MainSplit: View {
         NavigationSplitView(columnVisibility: $columns) {
             Sidebar().navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 240)
         } detail: {
-            VStack(spacing: 0) {
-                NoteStack()
-                detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The page gets its size from the window and never the other way round. A text whose height depends on its width
+            // otherwise makes macOS 27 lay out the split view until it gives up and quits the app.
+            GeometryReader { g in
+                VStack(spacing: 0) {
+                    NoteStack()
+                    detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }.frame(width: g.size.width, height: g.size.height)
             }
                 .safeAreaBar(edge: .bottom) { BottomBar() }
                 .inspector(isPresented: showsInspector) { AlbumInspector().inspectorColumnWidth(min: 230, ideal: 260, max: 320) }
+                // SwiftUI on macOS 27 quits the app when a list goes away while the sidebar or the inspector slides. Not animating only
+                // the inspector, the change of pages or the list isn't enough, so pages don't animate there. Tried with 27.0.1.
+                .transaction { if #available(macOS 27, *) { $0.disablesAnimations = true; $0.animation = nil } }
         }
         .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
         .onChange(of: isCrowded, initial: true) { _, crowded in withAnimation { columns = crowded ? .detailOnly : .all } }

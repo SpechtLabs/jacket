@@ -20,6 +20,10 @@ import SwiftUI
                 _exit(128 + number)
             }
         }
+        // What AppKit complains about, before the signal arrives.
+        NSSetUncaughtExceptionHandler { e in
+            FileHandle.standardError.write(Data("jacket: \(e.name.rawValue): \(e.reason ?? "")\n\(e.callStackSymbols.prefix(40).joined(separator: "\n"))\n".utf8))
+        }
         // A window that never comes, or a main thread that hangs.
         signal(SIGALRM) { _ in
             let text: StaticString = "jacket: timed out\n"
