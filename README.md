@@ -12,6 +12,11 @@ A Mac app that converts, copies and syncs, without Finder or Music.
 
 </div>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/.vuepress/public/images/ipod-dark.png">
+  <img src="docs/.vuepress/public/images/ipod-light.png" alt="The iPod's page: a drawn iPod shows 84 changes, next to it the button Sync: 60 new, 12 removed">
+</picture>
+
 The iPod classic still sounds good, holds 160 GB and never asks for a subscription. Getting a FLAC library onto one is the annoying part: convert everything into a second folder, add that to Music, let Finder sync, and do it again for each new album.
 
 jacket is one app for all of it. Point it at your music folder, tick what you want to take along, and press Sync.
@@ -31,11 +36,29 @@ jacket is one app for all of it. Point it at your music folder, tick what you wa
 
 **It refuses when it isn't sure.** Before the first change, jacket has to reproduce the iPod's own database, byte for byte. If it can't, it doesn't write.
 
+## What it looks like
+
+Tick artists, albums or songs. Next to each stands what it is at home and what it becomes on the iPod.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/.vuepress/public/images/selection-dark.png">
+  <img src="docs/.vuepress/public/images/selection-light.png" alt="The selection: what's in the library on the left, what's on the iPod on the right">
+</picture>
+
+Before anything happens, **Changes** lists all of it, with the reason.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/.vuepress/public/images/changes-dark.png">
+  <img src="docs/.vuepress/public/images/changes-light.png" alt="The list of changes, with a reason for each line">
+</picture>
+
+Every name, album and cover in these pictures is made up.
+
 ## Get it
 
 Download **jacket.dmg** from the [releases](https://github.com/SpechtLabs/jacket/releases), open it and drag jacket to Applications. You need macOS 26 and an [iPod classic](docs/reference/ipods.md) from 2007 or later. [Install jacket](docs/guides/install.md) has the details, including what to do if macOS asks whether you trust the app.
 
-There's no release yet. Until then, build it with Xcode 27:
+Or build it yourself with Xcode 27:
 
 ```bash
 git clone https://github.com/SpechtLabs/jacket.git && cd jacket

@@ -26,6 +26,10 @@ Each database is written next to the old one, flushed to the disk, and then rena
 
 This repeats every 25 songs or two minutes. If the cable comes out, the iPod has the state of the last round, and that state plays.
 
+![A running sync, with the current song on the drawn iPod's screen](/images/syncing-light.png)
+
+![A running sync, with the current song on the drawn iPod's screen](/images/syncing-dark.png)
+
 ```mermaid
 flowchart TD
   A[Read and check the database] --> B{Same bytes?}

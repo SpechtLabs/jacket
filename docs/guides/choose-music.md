@@ -12,7 +12,17 @@ The iPod ends up with what's ticked, and with the music that somebody else put t
 
 Tick an artist to take everything, or open the artist and tick single albums. A dash instead of a tick means "some of it". <kbd>Space</kbd> toggles the selected rows, and <kbd>⌘Z</kbd> takes a tick back.
 
-The sidebar narrows the table to albums or singles, and the search field to a name. **Show Only Ticked** in the View menu hides the rest.
+![The selection: what's in the library on the left, what's on the iPod on the right](/images/selection-light.png)
+
+![The selection: what's in the library on the left, what's on the iPod on the right](/images/selection-dark.png)
+
+The sidebar narrows the table to albums or singles, and the search field to a name. **Show Only Ticked** in the View menu hides the rest, and **Only Changes** leaves what the next sync touches.
+
+**Albums** shows the same as covers:
+
+![Albums as covers, with a mark on those that go on the iPod](/images/albums-light.png)
+
+![Albums as covers, with a mark on those that go on the iPod](/images/albums-dark.png)
 
 ## Make it fit
 

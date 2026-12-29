@@ -16,7 +16,7 @@ You need a Mac with macOS 26, an iPod classic with its cable, and a folder of ta
 
 ## Install jacket
 
-Download [jacket.dmg](https://github.com/SpechtLabs/jacket/releases/latest/download/jacket.dmg), open it and drag jacket to Applications. If there's no release yet, or macOS refuses to open the app, see [Install jacket](../guides/install.md).
+Download [jacket.dmg](https://github.com/SpechtLabs/jacket/releases/latest/download/jacket.dmg), open it and drag jacket to Applications. If macOS refuses to open the app, see [Install jacket](../guides/install.md).
 
 ## Keep the Finder out of it
 
@@ -31,29 +31,39 @@ jacket can't look up that switch, so it asks you once per iPod. It also checks t
 
 Open jacket. It asks **Where does your music live?** Pick the folder that holds your artists. jacket reads the tags and changes nothing in there.
 
-You get a table with your whole library, everything ticked.
+jacket opens **Selection**, a table with your whole library. Everything is ticked.
 
 ## Pick one album
 
 Choose **Untick All** from the Edit menu, then tick a single album. The column **On the iPod as** tells you what happens to it: a FLAC becomes Apple Lossless with the same audio, an MP3 stays an MP3.
 
+![The selection: what's in the library on the left, what's on the iPod on the right](/images/selection-light.png)
+
+![The selection: what's in the library on the left, what's on the iPod on the right](/images/selection-dark.png)
+
 ## Plug the iPod in
 
-The bar at the bottom now shows the iPod, not as it is but as it will be after the sync. The orange piece is your album.
+jacket switches to the iPod's page. If the iPod holds music already, it asks what to do with it. Choose **Keep and Add**.
 
-If the iPod holds music already, jacket asks what to do with it. Take **Keep its music and add mine**.
+![The iPod's page: a drawn iPod shows 84 changes, next to it the button Sync: 60 new, 12 removed](/images/ipod-light.png)
+
+![The iPod's page: a drawn iPod shows 84 changes, next to it the button Sync: 60 new, 12 removed](/images/ipod-dark.png)
+
+The bar at the bottom shows the iPod as it will be after the sync, not as it is now. The orange piece is your album.
 
 ## Look before you sync
 
-Click **Changes**. This is the complete list of what's going to happen, with a reason for each line. If something is listed under *Remove* that you want to keep, stop here.
+Click **Review the Changes**. This is the complete list of what's going to happen, with a reason for each line. If something is listed under *Remove* that you want to keep, stop here.
 
-Then press **Sync**. The same list fills with ticks, and at the end it says something like:
+![The list of changes, with a reason for each line](/images/changes-light.png)
 
-> 14 tracks = 14 added
+![The list of changes, with a reason for each line](/images/changes-dark.png)
+
+The button says what it will do, for example **Sync: 14 new**. If it would remove songs, it says that too. Press it, leave the lid of the Mac open, and wait until the page says **Done**.
 
 ## Listen
 
-Press **Eject**, wait for "safe to unplug", and unplug it. On the iPod, look under Music > Albums.
+Press **Eject**, wait until jacket says that the iPod is safe to unplug, and do that. On the iPod, look under Music > Albums.
 
 ## Take it off again
 

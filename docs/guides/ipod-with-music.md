@@ -10,13 +10,23 @@ Most iPods have a past. jacket recognises music it didn't put there and leaves i
 
 ## Keep it and add yours
 
-When jacket sees such an iPod for the first time, it asks. **Keep its music and add mine** puts your selection next to the existing songs, playlists and ratings. In the bar they appear as *not from jacket*.
+When jacket sees such an iPod for the first time, it asks.
+
+![jacket asks what to do with 1,204 songs from elsewhere: Keep and Add, Leave Alone or Erase](/images/first-contact-light.png)
+
+![jacket asks what to do with 1,204 songs from elsewhere: Keep and Add, Leave Alone or Erase](/images/first-contact-dark.png)
+
+**Keep and Add** puts your selection next to the existing songs, playlists and ratings. In the bar they appear as *not from jacket*.
 
 You may end up with an album twice, once from each side. jacket doesn't compare the two.
 
+## Leave it alone
+
+**Leave Alone** changes nothing. **Decide Again…** brings the question back whenever you like.
+
 ## Start fresh
 
-**Erase it and start fresh…** removes all music from the iPod during the next sync, after a second question. jacket saves the iPod's database first, but not the songs. If the iPod has the only copy, [save the whole disk](backup.md#save-the-songs-too) before.
+**Erase…** removes all music from the iPod during the next sync, after a second question. jacket saves the iPod's database first, but not the songs. If the iPod has the only copy, [save the whole disk](backup.md#save-the-songs-too) before.
 
 ## A different library
 

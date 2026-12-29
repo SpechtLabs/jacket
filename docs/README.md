@@ -46,6 +46,10 @@ config:
   - type: custom
 ---
 
+![The iPod's page: a drawn iPod shows 84 changes, next to it the button Sync: 60 new, 12 removed](/images/ipod-light.png)
+
+![The iPod's page: a drawn iPod shows 84 changes, next to it the button Sync: 60 new, 12 removed](/images/ipod-dark.png)
+
 ## Find your way
 
 | You want to | Read |
