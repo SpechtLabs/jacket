@@ -28,6 +28,12 @@ You may end up with an album twice, once from each side. jacket doesn't compare 
 
 **Erase…** removes all music from the iPod during the next sync, after a second question. jacket saves the iPod's database first, but not the songs. If the iPod has the only copy, [save the whole disk](backup.md#save-the-songs-too) before.
 
+Until you press Sync, nothing is gone. The page and the button say how many songs will be erased, and **Don't Erase** takes the decision back. Unplugging the iPod does too.
+
+![The button says Sync: 2,326 new, 1,204 erased. Next to it: Don't Erase](/images/erasing-light.png)
+
+![The button says Sync: 2,326 new, 1,204 erased. Next to it: Don't Erase](/images/erasing-dark.png)
+
 ## A different library
 
 If jacket filled this iPod from another folder, for example because you moved the library, it tells you. **Review the changes** shows what would be replaced. If you only moved the folder, choose the new place in Settings; songs that didn't change stay where they are.

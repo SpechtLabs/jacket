@@ -23,7 +23,7 @@ Before the first change, jacket reads the iPod's database and writes it again in
 | The signature doesn't match | Another program wrote a database for a different iPod. Let Finder sync it once |
 | The database holds something jacket would change by accident | jacket doesn't know a part of it. [Open an issue](https://github.com/SpechtLabs/jacket/issues/new); this is how jacket learns |
 | The iPod is mounted read-only | The disk may be damaged. Check it in Disk Utility |
-| There's no music database | The iPod is empty. `jacket-cli initialize` sets it up |
+| There's no music database, or the disk is empty | The iPod was erased or restored. Choose **Set Up This iPod**; that removes nothing |
 
 In all of these cases nothing on the iPod has changed.
 

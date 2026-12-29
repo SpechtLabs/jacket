@@ -25,7 +25,7 @@ macOS can sync an iPod too, and then replaces what jacket put there. It only doe
 - **The Finder asks you to set the iPod up or to restore it?** Don't. Close the window; jacket doesn't need it.
 - **You've synced this iPod with this Mac before?** Select it in the Finder's sidebar, open **General**, untick **Automatically sync when this iPod is connected**, and click **Apply**.
 
-jacket can't look up that switch, so it asks you once per iPod. It also checks the iPod's database right before every change, and stops if something else has written to it.
+jacket can't look up that switch, so it asks you once per iPod: **Is the Finder's own syncing off?** Click **It's Off** when you've made sure. It also checks the iPod's database right before every change, and stops if something else has written to it.
 
 ## Choose the library
 
