@@ -58,6 +58,9 @@ import SwiftUI
         for screen in Screen.allCases {
             model.show(screen)
             await pause()
+            if screen == .diagnostics, model.diagnostics.report != nil {
+                for sheet in ["smart", "voltage", "runTime"] { window.openSheet = sheet; await pause(); window.openSheet = nil; await pause() }
+            }
             guard model.isLibraryScreen, let row = model.rows.first else { continue }
             model.selectedRows = [row.children.first?.id ?? row.id]
             window.showsInspector = true

@@ -2,6 +2,7 @@ import Foundation
 import Library
 import PodDB
 import PodDevice
+import PodDiagnostics
 import PodSync
 
 /// Why an iPod can be looked at but not written to.
@@ -20,6 +21,7 @@ public struct ConnectedPod: Sendable, Equatable {
     public var id: String
     public var name: String
     public var volume: URL
+    public var model: PodModel
     /// Nil if there's no readable database.
     public var state: PodState?
     public var problem: PodProblem?
@@ -27,8 +29,8 @@ public struct ConnectedPod: Sendable, Equatable {
     public var finderMaySync = false
     /// The person agreed to try a model that jacket was never tried on.
     public var acceptsExperimental = false
-    public init(id: String, name: String, volume: URL, state: PodState?, problem: PodProblem? = nil, finderMaySync: Bool = false) {
-        self.id = id; self.name = name; self.volume = volume; self.state = state; self.problem = problem; self.finderMaySync = finderMaySync
+    public init(id: String, name: String, volume: URL, state: PodState?, model: PodModel = .unknown, problem: PodProblem? = nil, finderMaySync: Bool = false) {
+        self.id = id; self.name = name; self.volume = volume; self.state = state; self.model = model; self.problem = problem; self.finderMaySync = finderMaySync
     }
 }
 
@@ -52,6 +54,10 @@ public protocol Backend: Sendable {
     func setUp(_ pod: ConnectedPod, name: String) async throws
     func forget(_ pod: ConnectedPod) async throws
     func eject(_ pod: ConnectedPod) async throws
+    /// Looks at the iPod's health. Changes nothing on it.
+    func gather(_ pod: ConnectedPod, onStage: @escaping @Sendable (GatherStage) -> Void) async throws -> Facts
+    /// A test that reads the iPod's music. No sync can start until it's over.
+    func readTest(_ plan: ReadPlan, on pod: ConnectedPod) throws -> any DiskTest
 }
 
 /// The real thing. Every write goes through ``WriteAccess`` and after a backup.
@@ -61,10 +67,16 @@ public struct LiveBackend: Backend {
     /// For tests: a folder that plays the iPod. Real iPods aren't looked for then.
     private let onlyVolume: URL?
 
-    public init(home: URL, onlyVolume: URL? = nil) { self.home = home; self.onlyVolume = onlyVolume }
+    /// Asks the iPod with this volume for Apple's serial number. It gives away the colour when no order number is on file.
+    private let serialNumber: @Sendable (URL) -> String?
+
+    public init(home: URL, onlyVolume: URL? = nil, serialNumber: @escaping @Sendable (URL) -> String? = { _ in nil }) {
+        self.home = home; self.onlyVolume = onlyVolume; self.serialNumber = serialNumber
+    }
 
     private var backups: BackupStore { BackupStore(folder: home.appending(path: "Backups", directoryHint: .isDirectory)) }
-    private var options: SyncOptions { SyncOptions(backups: backups, workFolder: home.appending(path: "Work", directoryHint: .isDirectory)) }
+    var workFolder: URL { home.appending(path: "Work", directoryHint: .isDirectory) }
+    private var options: SyncOptions { SyncOptions(backups: backups, workFolder: workFolder) }
     private var engine: SyncEngine { SyncEngine(options: options) }
 
     /// Blocking work off Swift's shared threads.
@@ -74,12 +86,12 @@ public struct LiveBackend: Backend {
 
     public func devices() -> AsyncStream<Device> {
         if let onlyVolume {
-            return AsyncStream { c in c.yield(Pod(at: onlyVolume).map(Self.look) ?? .none); c.finish() }
+            return AsyncStream { c in c.yield(Pod(at: onlyVolume).map(look) ?? .none); c.finish() }
         }
         let connections = PodMonitor.changes()
         return AsyncStream { c in
             let task = Task.detached {
-                for await connection in connections { c.yield((try? await Self.blocking { Self.device(connection) }) ?? .none) }
+                for await connection in connections { c.yield((try? await Self.blocking { device(connection) }) ?? .none) }
                 c.finish()
             }
             c.onTermination = { _ in task.cancel() }
@@ -87,10 +99,10 @@ public struct LiveBackend: Backend {
     }
 
     public func currentDevice() async -> Device {
-        (try? await Self.blocking { onlyVolume.map { Pod(at: $0).map(Self.look) ?? .none } ?? Self.device(PodMonitor.current()) }) ?? .none
+        (try? await Self.blocking { onlyVolume.map { Pod(at: $0).map(look) ?? .none } ?? device(PodMonitor.current()) }) ?? .none
     }
 
-    static func device(_ connection: PodConnection) -> Device {
+    func device(_ connection: PodConnection) -> Device {
         switch connection {
         case .none: .none
         case .attachedWithoutDisk: .withoutDisk
@@ -99,13 +111,18 @@ public struct LiveBackend: Backend {
     }
 
     /// Tries the gate and reads the iPod.
-    private static func look(_ pod: Pod) -> Device {
-        var out = ConnectedPod(id: pod.id, name: pod.volumeName, volume: pod.layout.volume, state: nil, finderMaySync: pod.usb != nil)
+    private func look(_ pod: Pod) -> Device {
+        var out = ConnectedPod(id: pod.id, name: pod.volumeName, volume: pod.layout.volume, state: nil, model: pod.model, finderMaySync: pod.usb != nil)
+        if out.model.finish == nil, let usb = pod.usb, usb.isIPod, let serial = serialNumber(pod.layout.volume) {
+            out.model = PodModel.identify(usbProduct: usb.productID, orderNumber: pod.modelNumber, serialNumber: serial)
+        }
         // The gate comes first: it may finish a replacement of the database that a power cut stopped.
         var refusal: (any Error)?
         do { _ = try WriteAccess.checking(pod) } catch { refusal = error }
         if FileManager.default.fileExists(atPath: pod.layout.database.path) {
             out.state = try? PodState(reading: pod)
+            out.state?.model = out.model
+            out.state?.modelName = out.model.name
             out.name = out.state?.name ?? out.name
         }
         switch refusal {
@@ -120,7 +137,7 @@ public struct LiveBackend: Backend {
     }
 
     /// The iPod at the same place, if it's still the same one.
-    private func pod(_ expected: ConnectedPod) throws -> Pod {
+    func pod(_ expected: ConnectedPod) throws -> Pod {
         guard let pod = Pod(at: expected.volume), pod.id == expected.id else { throw GateError.changedSinceCheck }
         return pod
     }

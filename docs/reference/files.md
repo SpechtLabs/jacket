@@ -14,10 +14,11 @@ In `~/Library/Application Support/jacket`:
 | ---- | ----- |
 | `Backups/` | The iPod's databases from before each sync. The ten newest and the first |
 | `iPods/` | What was on each iPod at the last sync, to plan while it's away |
+| `Diagnostics/` | The values you typed in from each iPod's diagnostic mode |
 | `library.json` | Tags of your library, so that the next start is fast |
 | `Work/` | Converted songs on their way to the iPod |
 
-Everything except `Backups/` can be deleted; jacket makes it again.
+Everything except `Backups/` and `Diagnostics/` can be deleted; jacket makes it again.
 
 ## On the iPod
 

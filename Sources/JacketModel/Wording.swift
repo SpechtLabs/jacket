@@ -155,6 +155,18 @@ public enum Wording {
         }
     }
 
+    // MARK: Models
+
+    static func model(_ model: PodModel, _ finish: PodModel.Finish?) -> String {
+        guard model.generation != .unknown else { return model.name }
+        return model.name + ", " + (finish.map(\.colour.name) ?? "colour not known")
+    }
+    /// "Blue", or "Blue, 2015" if the generation came in several blues.
+    public static func finish(_ finish: PodModel.Finish, among all: [PodModel.Finish]) -> String {
+        let name = finish.colour.name.prefix(1).uppercased() + finish.colour.name.dropFirst(), isAlone = all.filter { $0.colour == finish.colour }.count < 2
+        return isAlone ? name : name + (finish.year.map { ", \($0)" } ?? "")
+    }
+
     // MARK: Problems
 
     static func gate(_ e: any Error) -> String {
@@ -177,7 +189,7 @@ public enum Wording {
     static func sync(_ e: any Error) -> String {
         switch e {
         case SyncError.needsConsent: "jacket was never tried on this model, and you haven't agreed to it yet."
-        case SyncError.alreadyRunning: "Another sync with this iPod is running."
+        case SyncError.alreadyRunning: "Another sync with this iPod, or a test of its disk, is running."
         case SyncError.planOutdated, GateError.changedSinceCheck: "The iPod changed since jacket looked at it. The list below is up to date now; sync again."
         case SyncError.databaseChangedByOthers: "Another app, probably Finder or Music, changed the iPod's music database. jacket stopped without overwriting it."
         case SyncError.tooMuchSelected(let n): "The selection is \(size(n)) too large."

@@ -28,8 +28,8 @@ public enum GateError: Error, Equatable, Sendable {
 }
 
 extension Pod {
-    /// Throws if jacket can't write to this model.
-    var supportedCapabilities: PodCapabilities {
+    /// What the gate goes by. Throws if jacket can't write to this model.
+    public var supportedCapabilities: PodCapabilities {
         get throws {
             // A folder or disk image that doesn't say what it is counts as a classic; its signature has to prove that.
             let generation = usb == nil && model.generation == .unknown ? .classicAny : model.generation

@@ -164,16 +164,16 @@ extension SyncEngine {
     }
 }
 
-/// Keeps two syncs from writing to one iPod.
-private final class PodLock {
+/// Keeps two syncs from writing to one iPod, and a sync away from a disk that's being tested.
+public final class PodLock: Sendable {
     private let fd: Int32
-    init(_ guid: FireWireGUID, folder: URL) throws {
+    public init(_ guid: FireWireGUID, folder: URL) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         fd = open(folder.appending(path: "\(guid).lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); throw SyncError.alreadyRunning }
     }
-    func release() { close(fd) }
+    public func release() { close(fd) }
 }
 
 /// Keeps the Mac awake.

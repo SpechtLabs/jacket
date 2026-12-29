@@ -15,10 +15,16 @@ struct MainView: View {
     }
 
     @ViewBuilder private var content: some View {
+        // An iPod can be looked at without a library.
+        if model.screen == .diagnostics { MainSplit() } else { library }
+    }
+
+    @ViewBuilder private var library: some View {
         switch model.libraryState {
         case .unset:
             Panel(symbol: "music.note.house", title: "Where does your music live?", text: "Pick the folder that holds your artists, often Music on your NAS. jacket only reads it and never changes a file there.", footnote: "You can change this later in Settings.") {
                 Button("Choose Library Folder\u{2026}") { window.isChoosingLibrary = true }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+                if model.connectedPod != nil { Button("Check the iPod First") { model.show(.diagnostics) }.help("Shows how the connected iPod is doing. Changes nothing on it.") }
             }
         case .scanning(let done, let total):
             Panel(symbol: "magnifyingglass", title: "Reading your library", text: "Tags only. Nothing is copied or changed.") {
@@ -95,6 +101,7 @@ private struct MainSplit: View {
         case .albums: if model.showsAlbumsAsGrid { AlbumGrid() } else { SelectionView() }
         case .changes: ChangesView()
         case .pastSyncs: PastSyncsView()
+        case .diagnostics: DiagnosticsView()
         default: SelectionView()
         }
     }
@@ -150,6 +157,7 @@ private struct Sidebar: View {
                 Label("Changes", systemImage: "plusminus").tag(Screen.changes).badge(model.changeCount > 0 ? Text(model.changeCount, format: .number.locale(Wording.locale)).foregroundStyle(Color.jacketAccent).bold() : nil)
                     .accessibilityLabel(model.changeCount > 0 ? "Changes, \(model.changeCount) waiting" : "Changes")
                 Label("Past Syncs", systemImage: "clock.arrow.circlepath").tag(Screen.pastSyncs)
+                Label("Diagnostics", systemImage: "stethoscope").tag(Screen.diagnostics)
             }
             Section("Library") {
                 Label("Artists", systemImage: "music.microphone").tag(Screen.artists).badge(model.catalog.artists.count)

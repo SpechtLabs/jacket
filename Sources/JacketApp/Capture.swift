@@ -20,6 +20,8 @@ import JacketModel
         if let size = value("--size")?.split(separator: "x").compactMap({ Double($0) }), size.count == 2 { Quiet.mainWindow?.setContentSize(NSSize(width: size[0], height: size[1])) }
         if let name = value("--select"), let album = model.catalog.artists.flatMap(\.albums).first(where: { $0.title == name }) { model.selectedRows = [album.id] }
         if let name = value("--page"), let screen = Screen.allCases.first(where: { "\($0)" == name }) { model.show(screen) }
+        if let id = value("--sheet") { state.openSheet = id }
+        if let id = value("--scroll-to") { try? await Task.sleep(for: .seconds(3)); state.scrollTarget = id }
         if a.contains("--list") { model.showsAlbumsAsGrid = false }
         if a.contains("--only-changes") { model.showsOnlyChanges = true }
         if let text = value("--search") { model.search = text }

@@ -32,6 +32,9 @@ public final class Preferences {
     /// iPods for which the advice to start with one album was dismissed.
     var smallStartDismissed: [String] { get { get("smallStartDismissed") ?? [] } set { set(newValue, "smallStartDismissed") } }
 
+    /// The case colours people picked for their iPods, by id: "blue" or "blue 2015".
+    var podFinishes: [String: String] { get { get("podFinishes") ?? [:] } set { set(newValue, "podFinishes") } }
+
     /// The library folder. Follows it if it was moved. `mounting` may connect to a server and take a while, so call it off the main thread.
     nonisolated static func resolve(path: String?, bookmark: Data?, mounting: Bool) -> URL? {
         if let path, FileManager.default.fileExists(atPath: path) { return URL(filePath: path, directoryHint: .isDirectory) }

@@ -2,9 +2,11 @@ import Convert
 import Foundation
 import Library
 import Observation
+import PodDevice
+import PodDiagnostics
 import PodSync
 
-public enum Screen: Sendable, Hashable, CaseIterable { case pod, selection, changes, pastSyncs, artists, albums, singles }
+public enum Screen: Sendable, Hashable, CaseIterable { case pod, selection, changes, pastSyncs, diagnostics, artists, albums, singles }
 
 public enum LibraryState: Sendable, Equatable {
     /// No folder chosen yet.
@@ -61,6 +63,8 @@ public enum LibraryState: Sendable, Equatable {
     public private(set) var latest: PastSync?
     public private(set) var showsWelcome = false
     public private(set) var isEjecting = false
+    /// How the iPod itself is doing.
+    public let diagnostics: Diagnostics
 
     private var ticked: Set<String> = []
     private var startFresh = false
@@ -81,6 +85,7 @@ public enum LibraryState: Sendable, Equatable {
 
     public init(backend: any Backend, preferences: Preferences, home: URL) {
         self.backend = backend; self.preferences = preferences; self.home = home
+        diagnostics = Diagnostics(backend: backend, store: ReadingStore(folder: home.appending(path: "Diagnostics", directoryHint: .isDirectory)))
         states = PodStateStore(folder: home.appending(path: "iPods", directoryHint: .isDirectory))
         if let data = try? Data(contentsOf: ticksFile), let t = try? JSONDecoder().decode(Ticks.self, from: data) { ticks = t }
         if let data = try? Data(contentsOf: historyFile), let h = try? JSONDecoder().decode([PastSync].self, from: data) { pastSyncs = h }
@@ -162,7 +167,7 @@ public enum LibraryState: Sendable, Equatable {
         refresh()
     }
 
-    public var isLibraryScreen: Bool { screen != .changes && screen != .pastSyncs && screen != .pod }
+    public var isLibraryScreen: Bool { screen != .changes && screen != .pastSyncs && screen != .pod && screen != .diagnostics }
     var filter: LibraryFilter { switch screen { case .albums: .albums; case .singles: .singles; default: .artists } }
 
     // MARK: Ticks
@@ -271,7 +276,7 @@ public enum LibraryState: Sendable, Equatable {
         rows = RowBuilder(catalog: catalog, ticked: ticked, touched: touched, aacBitRate: aacBitRate, search: search, onlyTicked: showsOnlyTicked, onlyChanges: showsOnlyChanges).rows(filter)
     }
     /// The table shows another part of the library after a click in the sidebar.
-    public func show(_ s: Screen) { guard s != screen else { return }; screen = s; if isLibraryScreen { rebuildRows() } }
+    public func show(_ s: Screen) { guard s != screen else { return }; screen = s; if isLibraryScreen { rebuildRows() }; diagnose() }
 
     /// What a sync would do to an iPod with someone else's music, to help decide. Never synced from.
     func proposal(erasing: Bool) -> SyncPlan? { makePlan(startFresh: erasing) }
@@ -343,14 +348,22 @@ public enum LibraryState: Sendable, Equatable {
                 if p.problem != nil || isUnknown { screen = .pod }
             }
         }
+        diagnostics.connected(connectedPod)
         refresh()
+        diagnose()
     }
+
+    /// Looks at the iPod's health if the page about it is open and there's something new to look at.
+    private func diagnose() { if screen == .diagnostics, !isSyncing, !isBusy, !isEjecting { diagnostics.lookIfNeeded() } }
+    public var canTest: Bool { connectedPod != nil && !isSyncing && !isBusy && !isEjecting && !diagnostics.isBusy }
+    public func checkHealthAgain() { if canTest { diagnostics.look() } }
+    public func testDisk(_ kind: ReadPlan.Kind) { if canTest { diagnostics.test(kind) } }
 
     private func lookAgain() async { settle(await backend.currentDevice()) }
 
     /// Looks at an iPod with a problem again, for example when the app comes to the front.
     public func appBecameActive() {
-        guard !isSyncing, !isBusy, connectedPod?.problem != nil else { return }
+        guard !isSyncing, !isBusy, !diagnostics.isBusy, connectedPod?.problem != nil else { return }
         Task { await lookAgain() }
     }
 
@@ -373,6 +386,37 @@ public enum LibraryState: Sendable, Equatable {
     }
     public func askToErase() { if let p = connectedPod { alert = .erase(name: p.name, songs: p.state?.otherTracks.count ?? 0) } }
 
+    // MARK: Which iPod it is
+
+    /// The iPod that's connected, or the last known one.
+    public var podModel: PodModel { connectedPod?.model ?? podState?.model ?? .unknown }
+
+    /// The case colour to draw. Nil if it isn't known; then the plain one is drawn.
+    public var podFinish: PodModel.Finish? {
+        _ = answers
+        let model = podModel
+        if let chosen = chosenFinish, finishChoices.contains(chosen) { return chosen }
+        return model.finish
+    }
+    private var chosenFinish: PodModel.Finish? { podID.flatMap { preferences.podFinishes[$0] }.flatMap(PodModel.Finish.init(description:)) }
+
+    /// The colours to choose from. Empty if there's nothing to choose: the order number on file is certain.
+    public var finishChoices: [PodModel.Finish] {
+        let model = podModel
+        guard podID != nil, model.finish == nil || model.source != .orderNumber else { return [] }
+        let all = model.generation.finishes
+        return all.count > 1 ? all : []
+    }
+    /// Remembers the colour for this iPod. Nil goes back to what jacket found out by itself.
+    public func choose(finish: PodModel.Finish?) {
+        guard let id = podID else { return }
+        preferences.podFinishes[id] = finish?.description
+        answers += 1
+    }
+
+    /// "iPod classic 160 GB (late 2009), black"
+    public var podDescription: String { Wording.model(podModel, podFinish) }
+
     // MARK: Sync
 
     public var isSyncing: Bool { running != nil }
@@ -382,6 +426,7 @@ public enum LibraryState: Sendable, Equatable {
         func off(_ title: String, _ help: String) -> SyncButton { SyncButton(title: title, role: .sync, isEnabled: false, help: help) }
         guard let pod = connectedPod else { return off("Sync", "Connect an iPod to sync") }
         if isBusy || isEjecting { return off("Sync", "One moment") }
+        if diagnostics.isBusy { return off("Sync", diagnostics.isTesting ? "The iPod's disk is being tested. Cancel the test first." : diagnostics.isStuck ? "The iPod's disk doesn't answer" : "jacket is having a look at the iPod") }
         if pod.problem != nil { return off("Sync", "jacket can't write to this iPod") }
         if isLeftAlone || isUnknown { return off("Sync", "jacket leaves this iPod alone") }
         guard let plan else { return off("Sync", "Your library isn't available") }
@@ -439,6 +484,7 @@ public enum LibraryState: Sendable, Equatable {
         runningRows = changeRows
         running = RunningSync(plan)
         latest = nil; syncProblem = nil; ejectProblem = nil; showsWelcome = false
+        diagnostics.outdate()
         // From the iPod's page the sync is watched there, from anywhere else in the list.
         if screen != .pod { screen = .changes }
         currentTrack = nil
@@ -496,7 +542,7 @@ public enum LibraryState: Sendable, Equatable {
 
     // MARK: Eject, set up, forget
 
-    public var canEject: Bool { connectedPod != nil && !isSyncing && !isBusy && !isEjecting }
+    public var canEject: Bool { connectedPod != nil && !isSyncing && !isBusy && !isEjecting && !diagnostics.isBusy }
 
     public func eject() { if canEject { Task { await ejectNow() } } }
 
@@ -508,6 +554,7 @@ public enum LibraryState: Sendable, Equatable {
             try await backend.eject(pod)
             ejectedID = pod.id
             device = .none
+            diagnostics.connected(nil)
             refresh()
         } catch {
             ejectProblem = ("The iPod is still in use by another app", "Quit Finder windows or apps that show the iPod and try again.")
@@ -516,7 +563,7 @@ public enum LibraryState: Sendable, Equatable {
     }
 
     private func work(_ body: @escaping @MainActor () async throws -> Void) {
-        guard !isSyncing, !isBusy else { return }
+        guard !isSyncing, !isBusy, !diagnostics.isBusy else { return }
         isBusy = true
         podProblem = nil
         Task {
@@ -534,7 +581,7 @@ public enum LibraryState: Sendable, Equatable {
         }
     }
 
-    public var canForget: Bool { podState != nil && !isSyncing && !isBusy }
+    public var canForget: Bool { podState != nil && !isSyncing && !isBusy && !diagnostics.isBusy }
     public func askToForget() { if canForget { alert = .forget(name: podName, isConnected: connectedPod != nil) } }
     public func forgetPod() {
         alert = nil
@@ -547,7 +594,7 @@ public enum LibraryState: Sendable, Equatable {
     // MARK: Text
 
     public var title: String {
-        switch screen { case .pod: "iPod"; case .selection: "Selection"; case .changes: "Changes"; case .pastSyncs: "Past Syncs"; case .artists: "Artists"; case .albums: "Albums"; case .singles: "Singles" }
+        switch screen { case .pod: "iPod"; case .selection: "Selection"; case .changes: "Changes"; case .pastSyncs: "Past Syncs"; case .diagnostics: "Diagnostics"; case .artists: "Artists"; case .albums: "Albums"; case .singles: "Singles" }
     }
 
     public var subtitle: String {
@@ -555,6 +602,7 @@ public enum LibraryState: Sendable, Equatable {
         let last = podState?.lastSync.map { " Last synced \(Wording.day($0))." } ?? ""
         if wasEjected { return "\(podName) is safe to unplug." }
         guard connectedPod != nil else { return podState == nil ? "No iPod connected." : "Not connected.\(last)" }
+        if screen == .diagnostics { return "Connected. Looking changes nothing on the iPod." }
         if screen == .pod { return "Connected. Eject before you unplug it." }
         if screen == .changes, let plan, !plan.isEmpty { return "Connected. \(Wording.count(plan.count, "change")) waiting." }
         return "Connected.\(last)"
@@ -578,6 +626,7 @@ public enum LibraryState: Sendable, Equatable {
             out.append(Note("library", .warning, "jacket can't reach your library", "It was at \(path). If it's on a server, that may not be connected. The iPod isn't affected.", [.retryLibrary, .chooseLibrary]))
         }
         if isSyncing { return out }
+        if diagnostics.isTesting, screen != .diagnostics { out.append(Note("test", .info, "The iPod's disk is being tested", "Syncing waits until that's over.", [.showDiagnostics])) }
         if let e = ejectProblem { out.append(Note("eject", .warning, e.title, e.text, [.tryEject])) }
         if case .withoutDisk = device, ejectedID == nil {
             out.append(Note("disk", .warning, "This iPod is connected but jacket can't see its disk",
@@ -648,6 +697,7 @@ public enum LibraryState: Sendable, Equatable {
         case .retryLibrary, .rescan: openLibrary(mounting: true)
         case .showChanges: show(.changes)
         case .showSelection: show(.selection)
+        case .showDiagnostics: show(.diagnostics)
         case .showFailed: show(.pastSyncs)
         case .sync: sync()
         case .checkPod: Task { await lookAgain() }

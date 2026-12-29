@@ -36,6 +36,8 @@ jacket is one app for all of it. Point it at your music folder, tick what you wa
 
 **It refuses when it isn't sure.** Before the first change, jacket has to reproduce the iPod's own database, byte for byte. If it can't, it doesn't write.
 
+**It shows how the iPod is doing.** [Diagnostics](docs/guides/diagnose.md) reads the disk, the connection and the firmware of a second-hand iPod, finds songs the disk can't read, and changes nothing.
+
 ## What it looks like
 
 Tick artists, albums or songs. Next to each stands what it is at home and what it becomes on the iPod.
@@ -70,7 +72,7 @@ scripts/package.sh && open dist/jacket-0.0.0.dmg
 | | |
 | --- | --- |
 | **Learn** | [Your first sync](docs/getting-started/first-sync.md) |
-| **Do** | [Choose music](docs/guides/choose-music.md) · [Use an iPod with music on it](docs/guides/ipod-with-music.md) · [Back up and restore](docs/guides/backup.md) · [Use the command line](docs/guides/command-line.md) · [Troubleshooting](docs/guides/troubleshooting.md) |
+| **Do** | [Choose music](docs/guides/choose-music.md) · [Use an iPod with music on it](docs/guides/ipod-with-music.md) · [Back up and restore](docs/guides/backup.md) · [Use the command line](docs/guides/command-line.md) · [Check an iPod's health](docs/guides/diagnose.md) · [Troubleshooting](docs/guides/troubleshooting.md) |
 | **Look up** | [Formats](docs/reference/formats.md) · [Which iPods](docs/reference/ipods.md) · [Commands](docs/reference/commands.md) · [Files](docs/reference/files.md) |
 | **Understand** | [What a sync does](docs/understanding/sync.md) · [The iPod's database](docs/understanding/database.md) · [Decisions](docs/understanding/decisions.md) · [What leaves your Mac](docs/understanding/privacy.md) |
 

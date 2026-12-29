@@ -43,8 +43,8 @@ import UserNotifications
 
     func applicationDidBecomeActive(_ notification: Notification) { model.appBecameActive() }
 
-    /// Closing the window ends the app, unless a sync still runs.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !model.isSyncing }
+    /// Closing the window ends the app, unless a sync or a disk test still runs.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !model.isSyncing && !model.diagnostics.isTesting }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if model.mayQuit() { return .terminateNow }

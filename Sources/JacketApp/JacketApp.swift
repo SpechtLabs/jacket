@@ -1,5 +1,6 @@
 import AppKit
 import JacketModel
+import PodDevice
 import SwiftUI
 
 @main
@@ -35,7 +36,7 @@ struct JacketApp: App {
 }
 
 /// What the command line asks for: `--demo [scene]` runs on invented music and an invented iPod,
-/// `--appearance light|dark` fixes the appearance.
+/// `--ipod "nano4 blue"` makes that one another model, `--appearance light|dark` fixes the appearance.
 @MainActor final class Launch {
     static let shared = Launch()
     let model: AppModel
@@ -61,10 +62,13 @@ struct JacketApp: App {
         if a.contains("--demo") {
             let scene = value("--demo").flatMap(DemoScene.init) ?? .selection
             self.scene = scene
-            model = DemoBackend.model(scene, pace: scene == .done || scene == .stopped ? .milliseconds(5) : .milliseconds(capture == nil ? 150 : 700))
+            let pod = value("--ipod").flatMap(PodModel.init(description:))
+            if a.contains("--ipod"), pod == nil { FileHandle.standardError.write(Data("jacket: there was no such iPod\n".utf8)); exit(2) }
+            model = DemoBackend.model(scene, showing: pod, pace: scene == .done || scene == .stopped ? .milliseconds(5) : .milliseconds(capture == nil ? 150 : 700))
         } else {
             scene = nil
-            model = AppModel(backend: LiveBackend(home: AppModel.standardHome), preferences: Preferences(), home: AppModel.standardHome)
+            LiveBackend.leaveNoAccessDates()
+            model = AppModel(backend: LiveBackend(home: AppModel.standardHome, serialNumber: LiveBackend.askForSerialNumber), preferences: Preferences(), home: AppModel.standardHome)
         }
     }
 }
@@ -73,4 +77,8 @@ struct JacketApp: App {
 @MainActor @Observable final class WindowState {
     var isChoosingLibrary = false
     var showsInspector = false
+    /// For pictures: which sheet of the diagnostics to open.
+    var openSheet: String?
+    /// For pictures: the section of the diagnostics to scroll to.
+    var scrollTarget: String?
 }

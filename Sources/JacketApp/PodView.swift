@@ -15,10 +15,18 @@ struct PodView: View {
             let height = min(isWaiting ? 370 : isTight ? 300 : 430, max(250, (g.size.height - 72) / (isWaiting ? 1.18 : 1))), cable = height * 0.6 * 0.265
             ScrollView {
                 HStack(alignment: .center, spacing: g.size.width > 860 ? 64 : isTight ? 26 : 36) {
-                    PodDrawing(height: height, isBlack: model.podState?.model?.colour == .black, isOn: !isWaiting) { PodScreen() }
-                        .overlay(alignment: .bottom) { if isWaiting { WaitingCable(width: height * 0.6, isIn: page.kind != .waiting).offset(y: cable + (page.kind == .waiting ? 14 : -height * 0.02)) } }
-                        .padding(.bottom, isWaiting ? cable : 0)
-                        .animation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.2), value: isWaiting)
+                    VStack(spacing: 16) {
+                        PodDrawing(look: PodLook(model.podModel.generation, model.podFinish), scale: height / 103.5, isOn: !isWaiting) { PodScreen() }
+                            .accessibilityElement(children: .ignore).accessibilityLabel(model.podDescription).accessibilityAddTraits(.isImage)
+                            .contextMenu { if !model.finishChoices.isEmpty { FinishMenu(model: model) } }
+                            .overlay(alignment: .bottom) { if isWaiting { WaitingCable(width: height * 0.6, isIn: page.kind != .waiting).offset(y: cable + (page.kind == .waiting ? 14 : -height * 0.02)) } }
+                            .padding(.bottom, isWaiting ? cable : 0)
+                        if !isWaiting, model.podFinish == nil, !model.finishChoices.isEmpty {
+                            FinishMenu(model: model, title: "Which colour is it?").menuStyle(.button).controlSize(.small).fixedSize()
+                                .help("This iPod doesn't say which colour it has")
+                        }
+                    }
+                    .animation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.2), value: isWaiting)
                     Group { if page.kind == .stranger { FirstContactView() } else { PodText(page: page) } }
                         .frame(maxWidth: page.kind == .stranger ? 500 : 400, alignment: .leading)
                         .transition(.opacity)

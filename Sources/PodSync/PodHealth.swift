@@ -8,8 +8,10 @@ public struct PodHealth: Sendable, Equatable {
     public var missing: [String] = []
     /// Files whose size differs from the database.
     public var wrongSize: [String] = []
+    /// Of those: files that are shorter than the database says, and files without any content.
+    public var short: [String] = [], empty: [String] = []
     /// Files in the music folders no track uses. They take up room but do no harm.
-    public var unused: [String] = []
+    public var unused: [String] = [], unusedSize = 0
     /// What's wrong with the pictures.
     public var artwork: [String] = []
     /// Everything the databases mention is there.
@@ -23,12 +25,15 @@ public struct PodHealth: Sendable, Equatable {
         for t in database.tracks {
             used.insert(t.path.lowercased())
             guard let url = layout.file(t.path), let actual = size(url) else { missing.append(t.path); continue }
-            if actual != t.fileSize { wrongSize.append(t.path) }
+            if actual != t.fileSize {
+                wrongSize.append(t.path)
+                if actual == 0 { empty.append(t.path) } else if actual < t.fileSize { short.append(t.path) }
+            }
         }
         for folder in (try? files.contentsOfDirectory(atPath: layout.music.path)) ?? [] {
             for name in (try? files.contentsOfDirectory(atPath: layout.music.appending(path: folder).path)) ?? [] where !name.hasPrefix(".") {
                 let path = "iPod_Control/Music/\(folder)/\(name)"
-                if !used.contains(path.lowercased()) { unused.append(path) }
+                if !used.contains(path.lowercased()) { unused.append(path); unusedSize += size(layout.volume.appending(path: path)) ?? 0 }
             }
         }
 
