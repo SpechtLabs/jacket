@@ -206,7 +206,10 @@ struct PodScreen: View {
 
     private var changes: some View {
         VStack(spacing: 14) {
-            big(model.changeCount.formatted(.number.locale(Wording.locale)), model.changeCount == 1 ? "change" : "changes", nil)
+            if model.changeCount == 0, let n = model.playsToSend {
+                let count = n.plays > 0 ? n.plays : n.ratings
+                big(count.formatted(.number.locale(Wording.locale)), (n.plays > 0 ? "play" : "rating") + (count == 1 ? "" : "s"), nil)
+            } else { big(model.changeCount.formatted(.number.locale(Wording.locale)), model.changeCount == 1 ? "change" : "changes", nil) }
             HStack(spacing: 18) {
                 ForEach(ChangeSection.shown) { s in
                     let n = model.changeRows.filter { $0.section == s }.reduce(0) { $0 + $1.changes.count }

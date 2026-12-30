@@ -11,7 +11,8 @@ struct MenuCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Choose Library Folder\u{2026}") { window.isChoosingLibrary = true }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(model.isSyncing)
-            Button("Rescan Library") { model.rescan() }.keyboardShortcut("r").disabled(model.isSyncing || model.libraryFolder == nil)
+            Button("Connect to Navidrome\u{2026}") { window.isConnecting = true }.disabled(model.isSyncing)
+            Button("Rescan Library") { model.rescan() }.keyboardShortcut("r").disabled(model.isSyncing || !model.hasLibrary)
         }
         CommandGroup(after: .pasteboard) {
             Divider()
@@ -25,6 +26,7 @@ struct MenuCommands: Commands {
             Button("Past Syncs") { model.show(.pastSyncs) }.keyboardShortcut("4")
             Button("Albums") { model.show(.albums) }.keyboardShortcut("5")
             Button("Diagnostics") { model.show(.diagnostics) }.keyboardShortcut("6")
+            Button("Playlists") { model.show(.playlists) }.keyboardShortcut("7").disabled(!model.usesServer)
             Divider()
             Button(window.showsInspector ? "Hide Inspector" : "Show Inspector") { window.showsInspector.toggle() }.keyboardShortcut("i", modifiers: [.command, .option]).disabled(!model.isLibraryScreen)
             Toggle("Albums as Covers", isOn: $model.showsAlbumsAsGrid)
@@ -67,12 +69,18 @@ struct FinishMenu: View {
     static func showPod(_ model: AppModel) { if let v = model.connectedPod?.volume { NSWorkspace.shared.open(v) } }
     static func show(_ path: String, _ model: AppModel) {
         guard let root = model.library?.root else { return }
+        if model.usesServer {
+            if let album = model.catalog.album((path as NSString).deletingLastPathComponent), let page = model.page(of: album) { NSWorkspace.shared.open(page) }
+            return
+        }
         NSWorkspace.shared.activateFileViewerSelecting([root.appending(path: path)])
     }
+    static func showLabel(_ model: AppModel) -> String { model.usesServer ? "Show in Navidrome" : "Show in Finder" }
     static func perform(_ action: NoteAction, _ model: AppModel, _ window: WindowState) {
         guard !model.perform(action) else { return }
         switch action {
         case .chooseLibrary: window.isChoosingLibrary = true
+        case .connectServer: window.isConnecting = true
         case .showPodInFinder, .openFinder: showPod(model)
         default: break
         }

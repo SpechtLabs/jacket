@@ -1,5 +1,6 @@
 import Foundation
 import Library
+import Navidrome
 import PodDB
 import PodDevice
 import PodDiagnostics
@@ -58,9 +59,16 @@ public protocol Backend: Sendable {
     func devices() -> AsyncStream<Device>
     /// Looks at the connected iPod again.
     func currentDevice() async -> Device
-    func scan(_ root: URL, progress: @escaping @Sendable (Int, Int) -> Void) async throws -> Library
+    func scan(_ source: LibrarySource, progress: @escaping @Sendable (Int, Int) -> Void) async throws -> Library
+    /// Finds a server by what somebody typed and signs in.
+    func connect(to address: String, signIn: NavidromeSignIn) async throws -> NavidromeAccount
+    /// The address that answers, whether or not it lets us in.
+    func find(_ address: String) async -> URL?
+    /// Tells the server what was played and rated on iPods. Whatever can't be sent now waits.
+    func report(to account: NavidromeAccount) async -> (report: PlayReport, error: NavidromeError?)
     func cover(of track: LibraryTrack, in library: Library) async -> Data?
-    func sync(_ plan: SyncPlan, library: Library, pod: ConnectedPod, control: SyncControl, onEvent: @escaping @Sendable (SyncEvent) -> Void) async throws -> SyncReport
+    /// `keepsPlays` puts what was played on the iPod aside for the server.
+    func sync(_ plan: SyncPlan, library: Library, pod: ConnectedPod, keepsPlays: Bool, control: SyncControl, onEvent: @escaping @Sendable (SyncEvent) -> Void) async throws -> SyncReport
     func setUp(_ pod: ConnectedPod, name: String) async throws
     func forget(_ pod: ConnectedPod) async throws
     func eject(_ pod: ConnectedPod) async throws
@@ -156,19 +164,30 @@ public struct LiveBackend: Backend {
         return pod
     }
 
-    public func scan(_ root: URL, progress: @escaping @Sendable (Int, Int) -> Void) async throws -> Library {
+    public func scan(_ source: LibrarySource, progress: @escaping @Sendable (Int, Int) -> Void) async throws -> Library {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        return try await LibraryScanner(root: root, cache: home.appending(path: "library.json")).scan(progress: progress)
+        return switch source {
+        case .folder(let root): try await LibraryScanner(root: root, cache: home.appending(path: "library.json")).scan(progress: progress)
+        case .navidrome(let account): try await NavidromeSource(account, cache: home.appending(path: "navidrome.json")).scan(progress: progress)
+        }
+    }
+
+    private var outbox: PlayOutbox { PlayOutbox(folder: home.appending(path: "Plays", directoryHint: .isDirectory)) }
+    public func connect(to address: String, signIn: NavidromeSignIn) async throws -> NavidromeAccount { try await Self.blocking { try NavidromeClient.connect(to: address, signIn: signIn) } }
+    public func find(_ address: String) async -> URL? { try? await Self.blocking { try NavidromeClient.find(address).address } }
+    public func report(to account: NavidromeAccount) async -> (report: PlayReport, error: NavidromeError?) {
+        (try? await Self.blocking { [outbox] in NavidromeClient(account).report(outbox) }) ?? (PlayReport(), nil)
     }
 
     public func cover(of track: LibraryTrack, in library: Library) async -> Data? {
         (try? await Self.blocking { try library.coverData(for: track) }) ?? nil
     }
 
-    public func sync(_ plan: SyncPlan, library: Library, pod expected: ConnectedPod, control: SyncControl, onEvent: @escaping @Sendable (SyncEvent) -> Void) async throws -> SyncReport {
+    public func sync(_ plan: SyncPlan, library: Library, pod expected: ConnectedPod, keepsPlays: Bool, control: SyncControl, onEvent: @escaping @Sendable (SyncEvent) -> Void) async throws -> SyncReport {
         let access = try await Self.blocking { try WriteAccess.checking(pod(expected), lockingIn: workFolder) }
         var options = options
         options.acceptsExperimental = expected.acceptsExperimental
+        if keepsPlays { options.outbox = outbox }
         return try await SyncEngine(options: options).run(plan, library: library, access: access, control: control, onEvent: onEvent)
     }
 

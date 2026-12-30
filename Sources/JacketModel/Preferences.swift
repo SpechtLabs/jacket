@@ -5,15 +5,20 @@ public final class Preferences {
     private let store: UserDefaults?
     private var memory: [String: Any] = [:]
 
-    public init(_ store: UserDefaults = .standard) { self.store = store }
+    let signIns: any SignInStore
+
+    public init(_ store: UserDefaults = .standard, signIns: any SignInStore = KeychainSignIns()) { self.store = store; self.signIns = signIns }
     /// Forgotten when the app ends, for the demo and for tests.
-    public init(inMemory: Void) { store = nil }
+    public init(inMemory: Void) { store = nil; signIns = MemorySignIns() }
 
     private func get<T>(_ key: String) -> T? { (store?.object(forKey: key) ?? memory[key]) as? T }
     private func set(_ value: Any?, _ key: String) { if let store { store.set(value, forKey: key) } else { memory[key] = value } }
 
     var libraryPath: String? { get { get("libraryPath") } set { set(newValue, "libraryPath") } }
     var libraryBookmark: Data? { get { get("libraryBookmark") } set { set(newValue, "libraryBookmark") } }
+    /// The address of the server. Set while the music comes from there and not from the folder.
+    var serverAddress: URL? { get { get("serverAddress").flatMap { (s: String) in URL(string: s) } } set { set(newValue?.absoluteString, "serverAddress") } }
+    var sendPlays: Bool { get { get("sendPlays") ?? false } set { set(newValue, "sendPlays") } }
     var aacBitRate: Int { get { get("aacBitRate") ?? 256 } set { set(newValue, "aacBitRate") } }
     var skipSmallerEditions: Bool { get { get("skipSmallerEditions") ?? true } set { set(newValue, "skipSmallerEditions") } }
     var ejectAfterSync: Bool { get { get("ejectAfterSync") ?? false } set { set(newValue, "ejectAfterSync") } }

@@ -86,6 +86,7 @@ struct Arguments {
 func describe(_ r: ChangeReason) -> String {
     switch r {
     case .ticked: "selected"
+    case .inPlaylist(let name): "on the playlist \(name)"
     case .newInLibrary: "new in the library"
     case .betterCopy(let a, let b): "\(a) became \(b) in the library"
     case .audioChanged: "other audio in the library"

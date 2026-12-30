@@ -113,6 +113,7 @@ public struct NavidromeSource: Sendable {
             if var t = r.track {
                 // The path can change without the file, when another edition comes or goes.
                 t.path = paths[s.id]!
+                t.albumID = s.albumId
                 if let c = covers[s.id] { t.cover = c }
                 tracks.append(t)
             } else if let p = r.problem { problems.append(LibraryError(p, paths[s.id]!, r.detail ?? "")) }

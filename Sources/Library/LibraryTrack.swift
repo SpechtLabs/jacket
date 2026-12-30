@@ -53,6 +53,8 @@ public struct LibraryTrack: Sendable, Hashable, Codable, Identifiable {
     public var audioID: String
     /// The server's name for this song, which stays when the song gets another path.
     public var songID: String?
+    /// The server's name for its album.
+    public var albumID: String?
 
     public init(path: String, size: Int, modified: Int64, format: LibraryFormat, tags: LibraryTags, cover: LibraryCover?, audioID: String, songID: String? = nil) {
         self.songID = songID

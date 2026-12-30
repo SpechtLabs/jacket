@@ -21,6 +21,12 @@ struct JacketApp: App {
                     model.start()
                     if !Launch.shared.isCheck, Launch.shared.capture == nil { await delegate.bringWindowOnScreen() }
                     if let scene = Launch.shared.scene { await DemoBackend.play(scene, on: model) }
+                    if [.connect, .signIn].contains(Launch.shared.scene) {
+                        let c = model.connection()
+                        delegate.window.connection = c
+                        if Launch.shared.scene == .signIn { c.address = "https://private.example.org"; c.user = "marlow"; _ = await c.connect() }
+                        delegate.window.isConnecting = true
+                    }
                     if Launch.shared.isCheck { await Quiet.check(model, delegate.window) }
                     #if DEBUG
                     if let c = Launch.shared.capture { await Capture.run(c, model: model, window: delegate.window) }
@@ -77,6 +83,9 @@ struct JacketApp: App {
 /// Things that belong to the window rather than to the music.
 @MainActor @Observable final class WindowState {
     var isChoosingLibrary = false
+    var isConnecting = false
+    /// For pictures: the sheet with something in it already.
+    var connection: ServerConnection?
     var showsInspector = false
     /// For pictures: which sheet of the diagnostics to open.
     var openSheet: String?

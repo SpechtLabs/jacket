@@ -53,7 +53,7 @@ struct SelectionView: View {
             if columns != .fewest { TableColumn("Tracks") { row in cell(row, Text(row.trackCount, format: .number).monospacedDigit(), .trailing) }.width(46).alignment(.trailing) }
             if columns == .all { TableColumn("In the library") { row in cell(row, Text(row.atHome)).help(row.atHomeHelp) }.width(min: 90, ideal: 105) }
             TableColumn("On the iPod as") { row in cell(row, Text(row.onPod)).help(row.onPodHelp) }.width(min: 96, ideal: 165)
-            TableColumn("Size") { row in cell(row, Text(row.tick == .off ? "" : Wording.size(row.size)).monospacedDigit(), .trailing) }.width(60).alignment(.trailing)
+            TableColumn("Size") { row in cell(row, Text(row.staysHome || row.size == 0 ? "" : Wording.size(row.size)).monospacedDigit(), .trailing) }.width(60).alignment(.trailing)
         } rows: {
             ForEach(model.rows) { row in
                 if row.children.isEmpty { TableRow(row) } else {
@@ -74,12 +74,12 @@ struct SelectionView: View {
     }
 
     private func cell(_ row: SelectionRow, _ text: Text, _ alignment: Alignment = .leading) -> some View {
-        text.foregroundStyle(row.tick == .off ? .secondary : .primary).lineLimit(1).frame(maxWidth: .infinity, alignment: alignment).modifier(Tint(row: row))
+        text.foregroundStyle(row.staysHome ? .secondary : .primary).lineLimit(1).frame(maxWidth: .infinity, alignment: alignment).modifier(Tint(row: row))
     }
 
     private func isExpanded(_ id: String) -> Binding<Bool> {
         // A search and the filter for changes show what they found.
-        Binding(get: { expanded.contains(id) || (!model.search.isEmpty || model.showsOnlyChanges) && id.hasPrefix("artist:") }, set: { if $0 { expanded.insert(id) } else { expanded.remove(id) } })
+        Binding(get: { expanded.contains(id) || (!model.search.isEmpty || model.showsOnlyChanges) && id.hasPrefix("artist:") || !model.search.isEmpty && id.hasPrefix("playlist:") }, set: { if $0 { expanded.insert(id) } else { expanded.remove(id) } })
     }
 }
 
@@ -103,10 +103,11 @@ private struct NameCell: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            TickBox(row: row, model: model) { model.setTick(row.paths, $0, name: row.name, undo: undo) }
-            if row.kind == .album { Cover(albumID: row.id, size: 24, model: model) }
+            if row.canTick { TickBox(row: row, model: model) { model.setTick(row, $0, undo: undo) } }
+            if row.kind == .playlist { Image(systemName: row.playlistID == "favorites" ? "star" : "music.note.list").foregroundStyle(.secondary).frame(width: 24).accessibilityHidden(true) }
+            if row.kind == .album || row.kind == .entry { Cover(albumID: row.albumID ?? row.id, size: 24, model: model) }
             VStack(alignment: .leading, spacing: 0) {
-                Text(row.name).fontWeight(row.kind == .artist ? .semibold : .regular).foregroundStyle(row.tick == .off ? .secondary : .primary).lineLimit(1)
+                Text(row.name).fontWeight(row.kind == .artist || row.kind == .playlist ? .semibold : .regular).foregroundStyle(row.staysHome ? .secondary : .primary).lineLimit(1)
                 if row.isTall { Text(row.secondLine).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             }.help(row.name).accessibilityElement(children: .combine).layoutPriority(1)
             ChangeMarks(changes: row.changes, words: row.changeWords).fixedSize()
@@ -140,7 +141,7 @@ struct AlbumInspector: View {
                 }
                 Section("In the library") {
                     Text(album.id).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                    Button("Show in Finder") { if let t = album.tracks.first { Actions.show(t.path, model) } }
+                    Button(Actions.showLabel(model)) { if let t = album.tracks.first { Actions.show(t.path, model) } }
                 }
             }.formStyle(.grouped)
         } else {

@@ -1,4 +1,5 @@
 import Foundation
+import PodDB
 import PodSync
 
 public enum ChangeSection: String, Sendable, Codable, CaseIterable, Identifiable {
@@ -104,6 +105,7 @@ public struct RunningSync: Sendable {
     }
 
     public var sentence: String {
+        if total == 0 { return phase == .backingUp ? "Backing up the iPod's music database." : "Writing the iPod's music database." }
         let left = remaining().map { $0 < 45 ? " Less than a minute left." : " About \(Wording.duration($0)) left." } ?? ""
         switch phase {
         case .backingUp: return "Backing up the iPod's music database."
@@ -128,9 +130,13 @@ public struct PastSync: Sendable, Codable, Identifiable, Hashable {
     public var id: UUID, podID: String, podName: String
     public var report: SyncReport
     public var rows: [Row]
+    public var playlists: [PlannedPlaylist]?
+    /// What the server was told about after this sync.
+    public var sent: PlayCountSummary?
 
-    init(_ report: SyncReport, rows: [ChangeRow], run: RunningSync, pod: ConnectedPod) {
+    init(_ report: SyncReport, rows: [ChangeRow], playlists: [PlannedPlaylist] = [], run: RunningSync, pod: ConnectedPod) {
         id = UUID(); podID = pod.id; podName = pod.name; self.report = report
+        self.playlists = playlists.isEmpty || report.playlists == nil ? nil : playlists
         self.rows = rows.map { r in
             Row(id: r.id, section: r.section, title: r.title, detail: [r.why, r.how].filter { !$0.isEmpty }.joined(separator: " "), bytes: r.bytes, tracks: r.changes.map { c in
                 if let f = run.failures[c.id] { return .init(title: c.title, status: .failed, note: Wording.failure(f, file: Self.file(c))) }
@@ -148,6 +154,7 @@ public struct PastSync: Sendable, Codable, Identifiable, Hashable {
     /// "160 tracks = 147 added + 12 removed + 1 failed". Always adds up.
     public var sum: String {
         let r = report, n = { (x: Int) in x.formatted(.number.locale(Wording.locale)) }
+        if r.total == 0, let lists = playlists { return "\(Wording.count(lists.count, "playlist")) changed" }
         let parts = [(r.added, "added"), (r.kept ?? 0, "kept"), (r.removed, "removed"), (r.updated, "updated"), (r.failures.count, "failed"), (r.remaining, "not reached")].filter { $0.0 > 0 }.map { "\(n($0.0)) \($0.1)" }
         return Wording.count(r.total, "track") + (parts.isEmpty ? "" : " = " + parts.joined(separator: " + "))
     }
@@ -171,14 +178,15 @@ public struct PastSync: Sendable, Codable, Identifiable, Hashable {
     /// "Added 59 tracks, removed 12, updated 12."
     var short: String {
         let r = report, parts = [(r.added, "added"), (r.kept ?? 0, "kept"), (r.removed, "removed"), (r.updated, "updated")].filter { $0.0 > 0 }
-        guard let first = parts.first else { return "Nothing had to change." }
+        let lists = playlists.map { "\(Wording.count($0.count, "playlist")) changed." }
+        guard let first = parts.first else { return lists ?? "No music had to change." }
         let text = ["\(first.1.capitalized) \(Wording.count(first.0, "track"))"] + parts.dropFirst().map { "\($0.1) \($0.0.formatted(.number.locale(Wording.locale)))" }
-        return text.joined(separator: ", ") + "." + (r.failures.isEmpty ? "" : " \(Wording.count(r.failures.count, "track")) didn't make it.")
+        return text.joined(separator: ", ") + "." + (lists.map { " " + $0 } ?? "") + (r.failures.isEmpty ? "" : " \(Wording.count(r.failures.count, "track")) didn't make it.")
     }
 
     public var notification: String {
         let r = report
-        let parts = [r.added > 0 ? "\(Wording.count(r.added, "track")) added" : nil, (r.kept ?? 0) > 0 ? "\(r.kept!) kept" : nil, r.removed > 0 ? "\(r.removed) removed" : nil, r.updated > 0 ? "\(r.updated) updated" : nil, r.failures.isEmpty ? nil : "\(r.failures.count) failed"].compactMap { $0 }
+        let parts = [r.added > 0 ? "\(Wording.count(r.added, "track")) added" : nil, (r.kept ?? 0) > 0 ? "\(r.kept!) kept" : nil, r.removed > 0 ? "\(r.removed) removed" : nil, r.updated > 0 ? "\(r.updated) updated" : nil, playlists.map { "\(Wording.count($0.count, "playlist")) changed" }, r.failures.isEmpty ? nil : "\(r.failures.count) failed"].compactMap { $0 }
         return "\(podName) \(r.ending == .complete ? "is synced" : "is partly synced"). " + (parts.isEmpty ? "Nothing changed." : parts.joined(separator: ", ") + ".")
     }
 }

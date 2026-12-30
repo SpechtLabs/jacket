@@ -5,13 +5,14 @@ import PodDB
 
 /// What should be on the iPod.
 public struct Selection: Sendable {
-    public enum Cause: Sendable, Hashable, Codable { case ticked, newInLibrary }
+    public enum Cause: Sendable, Hashable, Codable { case ticked, newInLibrary, inPlaylist(String) }
     public enum LeftOut: Sendable, Hashable, Codable { case unticked, smallerEdition(of: String) }
     public struct Wanted: Sendable, Hashable {
         public var track: LibraryTrack
         /// The reason to show if the track isn't on the iPod yet.
         public var cause: Cause
         public init(_ track: LibraryTrack, cause: Cause = .ticked) { self.track = track; self.cause = cause }
+        var reason: ChangeReason { switch cause { case .ticked: .ticked; case .newInLibrary: .newInLibrary; case .inPlaylist(let name): .inPlaylist(name) } }
     }
 
     public var libraryRoot: URL
@@ -34,6 +35,8 @@ public struct Selection: Sendable {
 /// Why a line is in the plan.
 public enum ChangeReason: Sendable, Hashable, Codable {
     case ticked, newInLibrary
+    /// Not ticked itself, but on a playlist with this name.
+    case inPlaylist(String)
     case betterCopy(from: LibraryCodec, to: LibraryCodec)
     /// Same format, different audio.
     case audioChanged
@@ -107,7 +110,8 @@ public struct SyncPlan: Sendable {
     let matches: [String: UInt64]
     /// Those whose copy is remembered under another path. Only jacket's record changes.
     let moved: [UInt64: LibraryTrack]
-    /// The iPod was filled from another library, and syncing removes music of it that isn't in this one.
+    /// The iPod was filled from another library. If one of the two is on a server, only if syncing removes music that isn't in
+    /// this one.
     public let otherLibrary: String?
     public let selection: Selection
     /// The database the plan was made against.
@@ -162,7 +166,7 @@ public struct SyncPlan: Sendable {
         for (i, w) in wanted.enumerated() {
             let t = w.track, target = ConversionTarget(for: t.format, aacBitRate: selection.aacBitRate)
             guard let old = match[i], let record = old.record else {
-                additions.append(PlannedChange(kind: .add(t, target, replacing: nil), reason: w.cause == .ticked ? .ticked : .newInLibrary, bytes: target.estimatedSize(of: t)))
+                additions.append(PlannedChange(kind: .add(t, target, replacing: nil), reason: w.reason, bytes: target.estimatedSize(of: t)))
                 continue
             }
             if record.audioID != t.audioID {
@@ -184,8 +188,12 @@ public struct SyncPlan: Sendable {
         }
         if startFresh { removals += pod.otherTracks.map { PlannedChange(kind: .remove($0), reason: .startingFresh, bytes: $0.size) } }
 
-        let isOther = !ours.isEmpty && removals.contains { $0.reason == .noLongerInLibrary }
-        otherLibrary = pod.libraryRoot.flatMap { isOther && $0 != Library.place(selection.libraryRoot) ? $0 : nil }
+        let losesMusic = removals.contains { $0.reason == .noLongerInLibrary }, isServer = !selection.libraryRoot.isFileURL
+        otherLibrary = pod.libraryRoot.flatMap { before in
+            guard !ours.isEmpty, before != Library.place(selection.libraryRoot) else { return nil }
+            // From a folder to the server that serves it, or to another address of the same server, isn't worth a question.
+            return losesMusic || !isServer && !before.hasPrefix("http") ? before : nil
+        }
 
         // Small albums first: stopping early then leaves the most albums complete.
         var albumSize: [String: Int] = [:]

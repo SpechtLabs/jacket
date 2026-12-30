@@ -1,6 +1,8 @@
 import Convert
 import Foundation
 import Library
+import Navidrome
+import PodDB
 import PodDevice
 import PodSync
 
@@ -12,6 +14,14 @@ public enum Wording {
     public static func count(_ n: Int, _ one: String, _ many: String? = nil) -> String {
         "\(n.formatted(.number.locale(locale))) \(n == 1 ? one : many ?? one + "s")"
     }
+
+    static let staysHome = "Stays home"
+
+    /// "12 plays and 2 ratings".
+    public static func plays(_ n: PlayCountSummary) -> String { [n.plays > 0 ? count(n.plays, "play") : nil, n.ratings > 0 ? count(n.ratings, "rating") : nil].compactMap { $0 }.joined(separator: " and ") }
+
+    /// "music.example.org", "nas:4533/music".
+    public static func place(_ address: URL) -> String { (address.host() ?? "") + (address.port.map { ":\($0)" } ?? "") + address.path() }
 
     /// "58.3 GB", "412 MB", "0 MB".
     public static func size(_ bytes: some BinaryInteger) -> String {
@@ -77,7 +87,9 @@ public enum Wording {
         }
         let gone = p.removals.count - erased
         if gone > 0 { parts.append("removes " + (parts.isEmpty ? count(gone, "track") : n(gone))) }
+        let lists = p.playlists.count
         if !p.updates.isEmpty { parts.append("updates tags or covers of " + (parts.isEmpty ? count(p.updates.count, "track") : n(p.updates.count))) }
+        if lists > 0 { parts.append("changes \(count(lists, "playlist"))") }
         let list = (parts.count > 1 ? parts.dropLast().joined(separator: ", ") + " and " + parts.last! : parts.first ?? "changes nothing").replacingOccurrences(of: ",,", with: ",")
         if erased > 0 { return "The next sync deletes the \(count(erased, "song")) that \(erased == 1 ? "is" : "are") on it for good" + (parts.isEmpty ? "." : ", then \(list).") + " After that, \(size(max(0, p.space.freeAfter))) are free." }
         return "The next sync \(list). After that, \(size(max(0, p.space.freeAfter))) are free."
@@ -88,6 +100,7 @@ public enum Wording {
     public static func reason(_ r: ChangeReason, count n: Int) -> String {
         switch r {
         case .ticked: "You ticked it."
+        case .inPlaylist(let name): "On the playlist \(name)."
         case .unticked: "You unticked it."
         case .newInLibrary: "New in the library."
         case .noLongerInLibrary: "No longer in the library."
@@ -174,7 +187,42 @@ public enum Wording {
         (model.generation == .unknown ? "jacket doesn't know this model, so it doesn't write to it." : model.generation.refusal) + " Nothing on it changes, and its songs stay as they are."
     }
 
+    /// "Tea time" and what happens to it: "24 songs", "new", for the list of changes.
+    public static func playlist(_ p: PlannedPlaylist) -> String {
+        switch p.kind {
+        case .add: "New on the iPod."
+        case .update: "Its songs, their order or its name changed."
+        case .remove: "You unticked it, or it's gone from the library. Its songs are listed on their own."
+        }
+    }
+
     // MARK: Problems
+
+    static func server(_ e: any Error) -> String {
+        guard let e = e as? NavidromeError else { return "The sign-in couldn't be saved in your keychain." }
+        return switch e {
+        case .unreachable(let why): "Nothing answers at this address." + (why.isEmpty ? "" : " " + why)
+        case .signInNeeded: "Navidrome wants a sign-in."
+        case .signInWrong: "Navidrome doesn't accept this sign-in."
+        case .notNavidrome(let what): "Something answers there, but it isn't Navidrome (\(what))." + (what == "a web page" ? " If you sign in on a page in front of it, jacket can't get past that." : "")
+        case .notAllowed: "This account isn't allowed to do that."
+        case .notFound: "Navidrome doesn't know that any more."
+        case .refused(let why): "Navidrome said no: \(why)"
+        case .busy: "Navidrome is reading its own library right now. Try again when it's done."
+        case .cancelled: "Stopped."
+        }
+    }
+
+    /// Why the server's library isn't there: title, text, and whether only a new sign-in helps.
+    static func away(_ e: NavidromeError?, at place: String) -> (String, String, Bool) {
+        switch e {
+        case .signInNeeded, .signInWrong: ("Navidrome doesn't let jacket in", "The sign-in for \(place) is missing or no longer right.", true)
+        case .busy: ("Navidrome is busy", server(NavidromeError.busy), false)
+        case .unreachable(let why)?: ("jacket can't reach Navidrome", "\(place) doesn't answer." + (why.isEmpty ? "" : " " + why), false)
+        case let e?: ("jacket can't read your library", server(e), false)
+        case nil: ("jacket can't reach Navidrome", "\(place) doesn't answer.", false)
+        }
+    }
 
     static func gate(_ e: any Error) -> String {
         switch e {

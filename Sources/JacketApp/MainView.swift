@@ -12,6 +12,7 @@ struct MainView: View {
             .frame(minWidth: 860, minHeight: 520)
             .fileImporter(isPresented: $window.isChoosingLibrary, allowedContentTypes: [.folder]) { if case .success(let url) = $0 { model.chooseLibrary(url) } }
             .fileDialogMessage("Choose the folder that contains the artist folders. jacket only reads it.")
+            .sheet(isPresented: $window.isConnecting) { ConnectSheet(connection: window.connection ?? model.connection()) }
             .modifier(Alerts())
     }
 
@@ -26,20 +27,27 @@ struct MainView: View {
     @ViewBuilder private var libraryPanel: some View {
         switch model.libraryState {
         case .unset:
-            Panel(symbol: "music.note.house", title: "Where does your music live?", text: "Pick the folder that holds your artists, often Music on your NAS. jacket only reads it and never changes a file there.", footnote: "You can change this later in Settings.") {
-                Button("Choose Library Folder\u{2026}") { window.isChoosingLibrary = true }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+            Panel(symbol: "music.note.house", title: "Where does your music live?", text: "jacket only reads your library and never changes a file in it.", footnote: "You can change this later in Settings.") {
+                SourceChoice()
                 if model.connectedPod != nil { Button("Check the iPod First") { model.show(.diagnostics) }.help("Shows how the connected iPod is doing. Changes nothing on it.") }
             }
         case .scanning(let done, let total):
-            Panel(symbol: "magnifyingglass", title: "Reading your library", text: "Tags only. Nothing is copied or changed.") {
+            Panel(symbol: "magnifyingglass", title: "Reading your library", text: model.usesServer ? "jacket asks \(model.libraryPlace) for its songs and reads their tags. The next time only takes a moment." : "Tags only. Nothing is copied or changed.") {
                 VStack(spacing: 6) {
                     if total > 0 { ProgressView(value: Double(done), total: Double(total)) } else { ProgressView().progressViewStyle(.linear) }
                     Text(total > 0 ? "\(done.formatted(.number.locale(Wording.locale))) of \(Wording.count(total, "track"))" : "Looking for music\u{2026}").monospacedDigit().foregroundStyle(.secondary)
                 }.frame(width: 360)
             }
         case .empty:
-            Panel(symbol: "music.note.slash", title: "No music found in that folder", text: "Pick the folder that contains the artist folders.") {
-                Button("Choose Another Folder\u{2026}") { window.isChoosingLibrary = true }.buttonStyle(.borderedProminent).controlSize(.large)
+            if model.usesServer {
+                Panel(symbol: "music.note.slash", title: "Navidrome has no music yet", text: "\(model.libraryPlace) answers, but its library is empty.") {
+                    Button("Try Again") { model.rescan() }.controlSize(.large)
+                    SourceChoice()
+                }
+            } else {
+                Panel(symbol: "music.note.slash", title: "No music found in that folder", text: "Pick the folder that contains the artist folders.") {
+                    Button("Choose Another Folder\u{2026}") { window.isChoosingLibrary = true }.buttonStyle(.borderedProminent).controlSize(.large)
+                }
             }
         case .ready, .unreachable: EmptyView()
         }
@@ -180,6 +188,7 @@ private struct Sidebar: View {
                 Label("Artists", systemImage: "music.microphone").badge(model.catalog.artists.count).tag(Screen.artists)
                 Label("Albums", systemImage: "square.stack").badge(model.catalog.albums.count).tag(Screen.albums)
                 Label("Singles", systemImage: "music.note").badge(model.catalog.singles.count).tag(Screen.singles)
+                if model.usesServer { Label("Playlists", systemImage: "music.note.list").badge(model.library?.playlists.count ?? 0).tag(Screen.playlists) }
             }
         }
         .listStyle(.sidebar)

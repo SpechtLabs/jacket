@@ -199,19 +199,39 @@ public final class NavidromeClient: Sendable {
         return a.serverVersion?.split(separator: " ").first.map(String.init) ?? ""
     }
 
-    /// Tries what somebody typed. Without a scheme, http has its turn only if https doesn't answer at all.
-    public static func connect(to text: String, signIn: NavidromeSignIn) throws -> NavidromeAccount {
+    /// The server behind what somebody typed, and whether it wants a sign-in. Without a scheme, http has its turn only if https
+    /// doesn't answer at all.
+    public static func find(_ text: String) throws -> (address: URL, needsSignIn: Bool) {
         let all = NavidromeAccount.addresses(from: text)
         guard !all.isEmpty else { throw NavidromeError.unreachable("That's not an address.") }
         var first: NavidromeError?
         for url in all {
-            let account = NavidromeAccount(address: url, signIn: signIn)
-            do { _ = try NavidromeClient(account, patience: 10).check(); return account } catch let e as NavidromeError {
+            do { return try probe(url) } catch let e as NavidromeError {
                 guard case .unreachable = e else { throw e }
                 first = first ?? e
             }
         }
         throw first!
+    }
+
+    private static func probe(_ url: URL, isRedirected: Bool = false) throws -> (URL, Bool) {
+        let client = NavidromeClient(NavidromeAccount(address: url), patience: 10)
+        let (data, response) = try client.send(client.request("ping", []), tries: 1)
+        // On the way to another address the body gets lost, and with it the sign-in. So jacket goes there itself.
+        if !isRedirected, let end = response.url?.absoluteString.components(separatedBy: "?")[0], end.hasSuffix("/rest/ping"), let other = URL(string: String(end.dropLast(10))), other != url { return try probe(other, isRedirected: true) }
+        do {
+            let a = try answer(data)
+            guard a.type?.lowercased() == "navidrome" else { throw NavidromeError.notNavidrome(a.type ?? "something else") }
+            return (url, false)
+        } catch NavidromeError.signInNeeded { return (url, true) }
+    }
+
+    /// Finds the server without the sign-in first, so that it only ever goes to a server that asked for it.
+    public static func connect(to text: String, signIn: NavidromeSignIn) throws -> NavidromeAccount {
+        let (address, needsSignIn) = try find(text), account = NavidromeAccount(address: address, signIn: signIn)
+        if signIn == .none, needsSignIn { throw NavidromeError.signInNeeded }
+        if signIn != .none { _ = try NavidromeClient(account, patience: 10).check() }
+        return account
     }
 }
 
