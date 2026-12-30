@@ -39,7 +39,7 @@ On the iPod the playlists are under **Playlists**, in the same order. jacket upd
 This is off until you turn on **Settings > Send plays and ratings to Navidrome**. Each sync then tells Navidrome:
 
 - how often you played a song since the last sync, and when you last did
-- the stars you gave it on the iPod
+- the stars you gave it on the iPod, or that you took them away
 
 The iPod only remembers the time of the last play. If you played a song four times, all four get that time.
 
@@ -47,7 +47,7 @@ If Navidrome is set up to pass plays on to Last.fm or ListenBrainz, these go the
 
 When the server can't be reached, jacket keeps the plays on your Mac and sends them the next time. It checks what already arrived, so a lost connection doesn't count anything twice. Someone who listens to the same song in Navidrome at that very moment can throw the check off by a play.
 
-Two things don't travel: skipped songs, and taking a rating away on the iPod.
+Skipped songs stay between you and the iPod. Ratings only go one way: stars you give in Navidrome don't show up on the iPod.
 
 ## Switch between folder and server
 

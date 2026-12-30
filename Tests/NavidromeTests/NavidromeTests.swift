@@ -213,6 +213,10 @@ let first = "Ünits/First (2001)/", second = "Ünits/Second (2002)/"
         try await b.sync(b.scan(), keepsPlays: true)
         #expect(client.report(b.outbox).report.sent.plays == 0 && b.server.times(one).count == 4)
         #expect(try PodState(reading: b.pod).news?.plays ?? 0 == 0)
+        // Stars that were taken away on the iPod go on the server too.
+        try b.listen([:])
+        try await b.sync(b.scan(), keepsPlays: true)
+        #expect(client.report(b.outbox).report.sent.ratings == 1 && b.server.rating(two) == 0)
     }
 
     @Test func staysQuietUnlessAsked() async throws {
