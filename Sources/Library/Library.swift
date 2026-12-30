@@ -18,9 +18,33 @@ package func concurrently<Input: Sendable, Output: Sendable>(_ inputs: [Input], 
     }
 }
 
+/// Where a library's files come from if they aren't in a folder. Everything here blocks; call it off the main thread.
+public protocol LibraryServer: Sendable {
+    /// Gets the original file of a track. Throws ``LibraryError/Reason/changed`` if it isn't the one that was scanned.
+    func fetch(_ track: LibraryTrack, to file: URL, isCancelled: @escaping @Sendable () -> Bool) throws
+    func coverData(for track: LibraryTrack) throws -> Data?
+    func isReachable() -> Bool
+}
+
+/// A list of songs that somebody put together, in its order.
+public struct LibraryPlaylist: Sendable, Hashable, Codable, Identifiable {
+    /// The favourite songs count as a playlist of their own.
+    public static let favoritesID = "favorites"
+    public var id: String, name: String
+    /// Who shares it, if it's somebody else's.
+    public var sharedBy: String?
+    /// Paths of its tracks. A song can be in it twice.
+    public var tracks: [String]
+    public init(id: String, name: String, sharedBy: String? = nil, tracks: [String]) { self.id = id; self.name = name; self.sharedBy = sharedBy; self.tracks = tracks }
+}
+
 /// The music at home, as the last scan found it.
 public struct Library: Sendable {
+    /// The folder, or the server's address.
     public let root: URL
+    /// Nil if the music is in a folder.
+    public let server: (any LibraryServer)?
+    public let playlists: [LibraryPlaylist]
     /// Sorted by path.
     public let tracks: [LibraryTrack]
     /// Audio files that couldn't be understood.
@@ -28,15 +52,23 @@ public struct Library: Sendable {
     /// How many files had to be opened; the rest came from the cache.
     public let filesRead: Int
 
-    public init(root: URL, tracks: [LibraryTrack], problems: [LibraryError] = [], filesRead: Int = 0) {
+    public init(root: URL, tracks: [LibraryTrack], problems: [LibraryError] = [], filesRead: Int = 0, server: (any LibraryServer)? = nil, playlists: [LibraryPlaylist] = []) {
+        self.server = server; self.playlists = playlists
         self.root = root; self.tracks = tracks; self.problems = problems; self.filesRead = filesRead
     }
 
+    /// What the iPod's record calls this library.
+    public var place: String { Self.place(root) }
+    public static func place(_ root: URL) -> String { root.isFileURL ? root.path : root.absoluteString }
+    public var isReachable: Bool { server?.isReachable() ?? FileManager.default.fileExists(atPath: root.path) }
+
+    /// Only for a library in a folder.
     public func url(of track: LibraryTrack) -> URL { root.appending(path: track.path) }
 
     /// The picture for a track. Reads the file; nil if there is none any more.
     public func coverData(for track: LibraryTrack) throws -> Data? {
         guard let cover = track.cover else { return nil }
+        if let server { return try server.coverData(for: track) }
         if let file = cover.file { return try Data(contentsOf: root.appending(path: file)) }
         return try LibraryScanner.parse(url(of: track), wantsPicture: true).picture.map { Data($0) }
     }
@@ -157,8 +189,11 @@ public struct LibraryScanner: Sendable {
     }
 
     static func parse(_ url: URL, wantsPicture: Bool) throws -> ParsedAudio {
-        let f = try FileWindow(url)
-        return switch url.pathExtension.lowercased() {
+        try parse(FileWindow(url), url.pathExtension, wantsPicture: wantsPicture)
+    }
+
+    static func parse(_ f: FileWindow, _ fileExtension: String, wantsPicture: Bool) throws -> ParsedAudio {
+        switch fileExtension.lowercased() {
         case "flac": try FLACReader.read(f, wantsPicture: wantsPicture)
         case "mp3": try MP3Reader.read(f, wantsPicture: wantsPicture)
         case "opus", "ogg", "oga": try OggReader.read(f, wantsPicture: wantsPicture)

@@ -199,6 +199,23 @@ public struct MusicDatabase: Sendable, Equatable {
         isStale = true
     }
 
+    /// Brings some playlists into line: `lists` are there afterwards, in this order and behind all others, and those of `managed`
+    /// that aren't among them are gone. What's known about a list apart from its name and tracks stays.
+    public mutating func setPlaylists(_ lists: [(persistentID: UInt64, name: String, trackIDs: [UInt32])], managed: Set<UInt64>, now: PodTime = PodTime(.now)) {
+        let ours = managed.union(lists.map(\.persistentID))
+        for i in sections.indices where sections[i].kind == 2 || sections[i].kind == 3 {
+            guard case .playlists(let h, let old) = sections[i].body else { continue }
+            let known = Dictionary(old.filter { !$0.isMaster && ours.contains($0.persistentID) }.map { ($0.persistentID, $0) }, uniquingKeysWith: { a, _ in a })
+            let new = old.filter { $0.isMaster || !ours.contains($0.persistentID) } + lists.map { l in
+                guard var p = known[l.persistentID] else { return Playlist(name: l.name, persistentID: l.persistentID, isMaster: false, created: now, trackIDs: l.trackIDs) }
+                if p.name != l.name { p.objects.setText(l.name, DataObject.Kind.title) }
+                if p.trackIDs != l.trackIDs { p.items = l.trackIDs.enumerated().map { Playlist.Item(trackID: $1, position: $0, added: now.seconds) } }
+                return p
+            }
+            if new != old { sections[i].body = .playlists(listHeader: h, new); isStale = true }
+        }
+    }
+
     public mutating func rename(device name: String) {
         for i in sections.indices {
             guard case .playlists(let h, var lists) = sections[i].body else { continue }

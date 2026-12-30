@@ -64,6 +64,8 @@ public struct SyncReport: Sendable, Codable, Hashable {
     /// Covers that couldn't be read; their tracks are on the iPod without one.
     public var coversMissing: [String] = []
     public var playCounts = PlayCountSummary()
+    /// Playlists made, changed and removed. Nil in reports from before jacket kept any.
+    public var playlists: Int?
     /// Files left over from an earlier, interrupted sync that were removed.
     public var cleaned: [String] = []
     /// Set if pictures were left out because the iPod's artwork database can't be read.
@@ -103,6 +105,8 @@ public struct SyncOptions: Sendable {
     /// Writes the database after this many tracks, or this many seconds, whichever comes first.
     public var tracksPerCommit: Int, secondsPerCommit: Double
     public var writesArtwork: Bool
+    /// Where to write down plays and ratings for the library's server. Nil if it shouldn't hear about them.
+    public var outbox: PlayOutbox?
     /// The person knows that jacket was never tried on a real iPod of this model. Only asked before the first sync.
     public var acceptsExperimental = false
     /// For tests: called before each step that changes the iPod.
