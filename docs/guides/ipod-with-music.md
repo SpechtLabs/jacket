@@ -1,7 +1,7 @@
 ---
 title: Use an iPod with music on it
 icon: mdi:ipod
-order: 3
+order: 4
 createTime: 2026/12/29 00:30:00
 permalink: /guides/ipod-with-music/
 ---

@@ -16,10 +16,14 @@ In `~/Library/Application Support/jacket`:
 | `iPods/` | What was on each iPod at the last sync, to plan while it's away |
 | `Diagnostics/` | The values you typed in from each iPod's diagnostic mode |
 | `models.json` | Model and colour of the iPods that told their serial number in a diagnosis |
-| `library.json` | Tags of your library, so that the next start is fast |
+| `library.json`, `navidrome.json` | Tags of your library, so that the next start is fast |
+| `ticks.json`, `ticks-navidrome.json` | What you ticked, for the folder and for the server |
+| `Plays/` | Plays and ratings from the iPod that Navidrome hasn't confirmed yet |
 | `Work/` | Converted songs on their way to the iPod |
 
-Everything except `Backups/` and `Diagnostics/` can be deleted; jacket makes it again.
+Keep `Backups/`, `Diagnostics/`, `Plays/` and the ticks. The rest can be deleted; jacket makes it again.
+
+The sign-in for Navidrome is in your keychain, under `de.specht-labs.jacket`.
 
 ## On the iPod
 

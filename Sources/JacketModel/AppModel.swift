@@ -190,6 +190,8 @@ public enum LibraryState: Sendable, Equatable {
             choicesBefore = Dictionary(library.tracks.map { ($0.audioID, ticked.contains($0.path)) }, uniquingKeysWith: { a, b in a == b ? a : nil })
         }
         library = nil; catalog = Catalog(); selectedRows = []; latest = nil; automatic = .off
+        // A folder has no playlists, and no page for them.
+        if screen == .playlists { show(.selection) }
         refresh()
     }
     private func loadTicks() { ticks = (try? Data(contentsOf: ticksFile)).flatMap { try? JSONDecoder().decode(Ticks.self, from: $0) } ?? Ticks() }

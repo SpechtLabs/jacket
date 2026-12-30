@@ -39,6 +39,8 @@ Plug the iPod in again. Everything up to the last save plays, and jacket removes
 
 The network drive isn't mounted. Open it in Finder and press **Try again**. The iPod isn't affected.
 
+For a Navidrome server, see [If something's in the way](navidrome.md#if-something-s-in-the-way).
+
 ## The iPod shows no music, or wrong covers
 
 Restart it by holding **Menu** and the centre button until the Apple logo appears. If that doesn't help, [go back to a backup](backup.md#go-back-to-one).

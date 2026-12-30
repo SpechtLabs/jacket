@@ -80,7 +80,9 @@ import Testing
         #expect(m.latest!.short == "1 playlist changed.")
 
         m.setTick(m.album("Second").tracks.map(\.path), true, name: "Second", undo: nil)
+        m.show(.playlists)
         m.chooseLibrary(music)
+        #expect(m.screen == .selection)
         try #require(await wait { m.libraryState == .ready && !m.usesServer })
         #expect(m.album("Second").tracks.allSatisfy(m.isTicked))
         #expect(m.plan!.additions.count == 4 && m.plan!.removals.isEmpty && m.plan!.playlists.map(\.kind) == [.remove])

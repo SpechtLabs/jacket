@@ -57,5 +57,6 @@ config:
 | Try it with one album | [Your first sync](./getting-started/first-sync.md) |
 | Keep the music that's on the iPod | [Use an iPod with music on it](./guides/ipod-with-music.md) |
 | Fit a large library on it | [Choose what goes on the iPod](./guides/choose-music.md) |
+| Take playlists along from Navidrome | [Sync from Navidrome](./guides/navidrome.md) |
 | Fix something | [Troubleshooting](./guides/troubleshooting.md) |
 | Look something up | [Formats](./reference/formats.md), [which iPods](./reference/ipods.md), [commands](./reference/commands.md) |

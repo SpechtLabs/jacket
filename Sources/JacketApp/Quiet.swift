@@ -71,7 +71,7 @@ import SwiftUI
             exit(0)
         }
         for _ in 0..<rounds {
-            for screen in Screen.allCases {
+            for screen in Screen.allCases where screen != .playlists || model.usesServer {
                 model.show(screen)
                 await pause()
                 if screen == .diagnostics, model.diagnostics.report != nil {
@@ -93,7 +93,7 @@ import SwiftUI
             guard let list = sidebar(in: view) else { fail("there's no sidebar") }
             func until(_ done: () -> Bool) async { for _ in 0..<30 where !done() { try? await Task.sleep(for: .milliseconds(100)) } }
             var rows: [Int: Screen] = [:]
-            for screen in Screen.allCases {
+            for screen in Screen.allCases where screen != .playlists || model.usesServer {
                 let before = list.selectedRow, isThere = model.screen == screen
                 model.show(screen)
                 await until { isThere || list.selectedRow != before }

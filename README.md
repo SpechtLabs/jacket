@@ -19,7 +19,7 @@ A Mac app that converts, copies and syncs, without Finder or Music.
 
 The iPod classic still sounds good, holds 160 GB and never asks for a subscription. Getting a FLAC library onto one is the annoying part: convert everything into a second folder, add that to Music, let Finder sync, and do it again for each new album.
 
-jacket is one app for all of it. Point it at your music folder, tick what you want to take along, and press Sync.
+jacket is one app for all of it. Point it at your music folder or your Navidrome server, tick what you want to take along, and press Sync.
 
 > [!NOTE]
 > jacket works end to end on a real iPod: a 160 GB classic from September 2009. Its database code has also been checked against libgpod and interrupted at every step on disk images. Older iPods and the nano are experimental, and nobody has tried jacket on one of those yet. It's still new, so keep a copy of your music somewhere else.
@@ -32,7 +32,7 @@ jacket is one app for all of it. Point it at your music folder, tick what you wa
 
 **Lossless stays lossless.** FLAC becomes Apple Lossless with the same audio, bit for bit. MP3 and AAC are copied as they are, and only Opus and Vorbis are converted to AAC.
 
-**Your library is read-only.** jacket changes no tag, writes no file and makes no second copy on the Mac. Converted songs exist on the iPod only.
+**Your music is read-only.** jacket changes no tag, writes no file and makes no second copy on the Mac. Converted songs exist on the iPod only.
 
 **It refuses when it isn't sure.** Before the first change, jacket has to reproduce the iPod's own database, byte for byte. If it can't, it doesn't write.
 
@@ -52,6 +52,13 @@ Before anything happens, **Changes** lists all of it, with the reason.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/.vuepress/public/images/changes-dark.png">
   <img src="docs/.vuepress/public/images/changes-light.png" alt="The list of changes, with a reason for each line">
+</picture>
+
+With [Navidrome](docs/guides/navidrome.md) as the source, your playlists and favorites come along, and jacket can report back what you played on the iPod.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/.vuepress/public/images/playlists-dark.png">
+  <img src="docs/.vuepress/public/images/playlists-light.png" alt="The playlists, with ticks and with marks on those that change">
 </picture>
 
 Every name, album and cover in these pictures is made up.
@@ -76,13 +83,13 @@ scripts/package.sh && open dist/jacket-0.0.0.dmg
 | | |
 | --- | --- |
 | **Learn** | [Your first sync](docs/getting-started/first-sync.md) |
-| **Do** | [Choose music](docs/guides/choose-music.md) · [Use an iPod with music on it](docs/guides/ipod-with-music.md) · [Back up and restore](docs/guides/backup.md) · [Use the command line](docs/guides/command-line.md) · [Check an iPod's health](docs/guides/diagnose.md) · [Troubleshooting](docs/guides/troubleshooting.md) |
+| **Do** | [Choose music](docs/guides/choose-music.md) · [Sync from Navidrome](docs/guides/navidrome.md) · [Use an iPod with music on it](docs/guides/ipod-with-music.md) · [Back up and restore](docs/guides/backup.md) · [Use the command line](docs/guides/command-line.md) · [Check an iPod's health](docs/guides/diagnose.md) · [Troubleshooting](docs/guides/troubleshooting.md) |
 | **Look up** | [Formats](docs/reference/formats.md) · [Which iPods](docs/reference/ipods.md) · [Commands](docs/reference/commands.md) · [Files](docs/reference/files.md) |
 | **Understand** | [What a sync does](docs/understanding/sync.md) · [The iPod's database](docs/understanding/database.md) · [Decisions](docs/understanding/decisions.md) · [What leaves your Mac](docs/understanding/privacy.md) |
 
 ## Where the music comes from
 
-Any folder of tagged music will do. If yours needs sorting first, [sleeve](https://github.com/SpechtLabs/sleeve) does that on a NAS. The two don't depend on each other.
+Any folder of tagged music will do, and so will a [Navidrome](https://www.navidrome.org) server. If yours needs sorting first, [sleeve](https://github.com/SpechtLabs/sleeve) does that on a NAS. The two don't depend on each other.
 
 ## Origins and license
 

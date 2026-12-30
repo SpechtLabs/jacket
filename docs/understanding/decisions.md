@@ -20,7 +20,17 @@ What's ticked is on the iPod, and what isn't ticked isn't. Rules such as "add bu
 
 ## The library is read-only
 
-jacket doesn't fix tags, move files or write play counts back. Tools for that exist, and [sleeve](https://github.com/SpechtLabs/sleeve) is one of them. The two share no code, and jacket works with any folder of tagged music.
+jacket doesn't fix tags or move files. Tools for that exist, and [sleeve](https://github.com/SpechtLabs/sleeve) is one of them. The two share no code, and jacket works with any folder of tagged music.
+
+Plays and ratings are the one thing that can travel back, and only to [Navidrome](../guides/navidrome.md), which has a place for them. It's off by default. A folder has no such place except the files' own tags, and jacket leaves those alone.
+
+## Navidrome next to the folder, not instead of it
+
+A server knows things a folder doesn't: playlists, favorites, what you've played. It also has to be running, and not everybody has one. So both are there, and you can switch.
+
+jacket asks Navidrome which songs exist, but reads the tags out of the files itself, by fetching only the part that holds them. That's slower the first time than believing the server's list. In return a song looks exactly the same from both sides, and changing from one to the other copies nothing again.
+
+jacket needs the original files. It asks Navidrome for them unconverted and does its own converting, as with a folder.
 
 ## The iPod classic first, others as an experiment
 
