@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/SpechtLabs/jacket/compare/v0.1.1...v0.1.2) (2026-12-30)
+
+
+### Features
+
+* sync when an iPod is connected ([#20](https://github.com/SpechtLabs/jacket/issues/20)) ([e7a54bd](https://github.com/SpechtLabs/jacket/commit/e7a54bdd8aaf0ac1de0c8a0b4f4f54794bac67da))
+
 ## [0.1.1](https://github.com/SpechtLabs/jacket/compare/v0.1.0...v0.1.1) (2026-12-29)
 
 
