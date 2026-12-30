@@ -61,7 +61,7 @@ private struct AlbumCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Cover(albumID: row.id, size: side, model: model)
-                .opacity(row.tick == .off ? 0.4 : 1)
+                .opacity(row.staysHome ? 0.4 : 1)
                 .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(isHovered ? 0.35 : 0.1), lineWidth: 1) }
                 .overlay(alignment: .topLeading) {
                     TickBox(row: row, model: model, set: tick).padding(.horizontal, 5).padding(.vertical, 4).background(.regularMaterial, in: .rect(cornerRadius: 6)).padding(6)
@@ -72,7 +72,7 @@ private struct AlbumCard: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.name).fontWeight(.medium).lineLimit(1)
                 Text(row.artist).foregroundStyle(.secondary).lineLimit(1)
-                Text(row.tick == .off ? "Stays home" : "\(row.onPod), \(Wording.size(row.size))").font(.caption).foregroundStyle(.secondary).lineLimit(1).help(row.onPodHelp)
+                Text(row.staysHome ? "Stays home" : "\(row.onPod), \(Wording.size(row.size))").font(.caption).foregroundStyle(.secondary).lineLimit(1).help(row.onPodHelp)
             }.padding(.horizontal, 6)
         }
         .frame(width: Double(side) + 10)
@@ -109,9 +109,9 @@ struct RowMenu: View {
     @Environment(WindowState.self) private var window
     @Environment(\.undoManager) private var undo
     var body: some View {
-        Button("Tick or Untick") { model.toggle(ids, undo: undo) }.disabled(!model.canChangeTicks)
+        Button("Tick or Untick") { model.toggle(ids, undo: undo) }.disabled(!model.canChangeTicks || !AppModel.canTick(ids, in: model))
         Button("Show Inspector") { model.selectedRows = ids; window.showsInspector = true }
-        if let path = model.firstPath(of: ids) { Button("Show in Finder") { Actions.show(path, model) } }
+        if let path = model.firstPath(of: ids) { Button(Actions.showLabel(model)) { Actions.show(path, model) } }
     }
 }
 

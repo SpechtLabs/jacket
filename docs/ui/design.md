@@ -71,7 +71,7 @@ Apple's developer pages for HIG and SwiftUI were read from their JSON; the API n
 | Drag albums onto an iPod icon | Dragging 190 albums is work; ticks are a state you can read |
 | Capacity bar by format (FLAC, MP3) | True but useless. "What will change" is the question before a sync |
 | A custom dark skin with glass panels everywhere | The HIG says glass is for controls. A skinned window stops feeling like a Mac app |
-| Smart playlists and rules ("everything rated 4 or more") | The library has no ratings. Ticks per artist, album and edition cover the need |
+| Smart playlists and rules ("everything rated 4 or more") | A folder has no ratings, and Navidrome has smart playlists of its own, which jacket takes along like any other. Ticks per artist, album and edition cover the need |
 | A modal progress sheet during sync | It would hide the list that explains what's going on |
 | Asking "Are you sure?" before each sync | The Changes list is the review. Sync says how many changes it will make on the button itself |
 

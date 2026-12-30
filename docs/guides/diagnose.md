@@ -1,7 +1,7 @@
 ---
 title: Check an iPod's health
 icon: mdi:stethoscope
-order: 6
+order: 7
 createTime: 2026/12/29 12:00:00
 permalink: /guides/diagnose/
 ---

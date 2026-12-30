@@ -85,14 +85,14 @@ extension AppModel {
         if isLeftAlone { return page(.leftAlone, "jacket leaves this iPod alone", "It has music from somewhere else, and you chose not to touch it.") }
         if isUnknown { return page(.stranger, "This iPod already has music", "What should happen to it?") }
         guard let plan else { return page(.withoutLibrary, "Your music isn't there yet", library == nil ? "jacket needs your library before it can compare it with the iPod." : "jacket can't reach your library, so it doesn't know what to sync. The iPod isn't affected.") }
-        if let latest, latest.report.ending == .complete, plan.isEmpty || latest.report.failures.count >= plan.count { return page(.done, "Done", latest.short + " Eject it before you unplug it.") }
-        if plan.isEmpty { return page(.upToDate, "Up to date", "\(pod.name) matches your selection.") }
+        if let latest, latest.report.ending == .complete, playsToSend == nil, plan.isEmpty || latest.report.failures.count >= plan.count { return page(.done, "Done", latest.short + " Eject it before you unplug it.") }
+        if plan.isEmpty, playsToSend == nil { return page(.upToDate, "Up to date", "\(pod.name) matches your selection.") }
         if plan.space.isTooMuch { return page(.tooMuch, "That's \(Wording.size(-plan.space.freeAfter)) too much", "Untick some music, then sync.") }
         if needsConsent { return page(.experimental, Wording.experimentalTitle, Wording.experimental(pod.state?.modelName)) }
         if needsFinderCheck { return page(.finderCheck, Wording.finderTitle, Wording.finder) }
         if isErasing { return page(.erasing, "Ready to erase and sync", Wording.plan(plan) + " Nothing has been deleted yet.") }
         let isFirst = pod.state?.tracks.isEmpty == true
-        return page(.pending, isFirst ? "Ready for its first sync" : "Ready to sync", Wording.plan(plan) + (isFirst ? " A first sync can take hours. You can stop at any time and carry on later." : ""))
+        return page(.pending, isFirst ? "Ready for its first sync" : "Ready to sync", [plan.isEmpty ? "The music on it matches your selection." : Wording.plan(plan), playsToSend.map { "Navidrome hears about \(Wording.plays($0)) from the iPod." }].compactMap { $0 }.joined(separator: " ") + (isFirst ? " A first sync can take hours. You can stop at any time and carry on later." : ""))
     }
 
     /// For the page about an iPod with someone else's music.

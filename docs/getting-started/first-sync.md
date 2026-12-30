@@ -12,7 +12,7 @@ In this tutorial you put one album on an iPod, look at what jacket did, and take
 It works end to end on a real iPod classic from September 2009, and its database code has been interrupted at every step on disk images. That's still only one iPod, so start with an iPod whose music you still have somewhere else.
 :::
 
-You need a Mac with macOS 26, an iPod with its cable, and a folder of tagged music. The iPod classic is the one jacket was built for. For most others jacket is an experiment, and it asks you once whether you want to try; see [Which iPods](../reference/ipods.md).
+You need a Mac with macOS 26, an iPod with its cable, and a folder of tagged music or a Navidrome server. The iPod classic is the one jacket was built for. For most others jacket is an experiment, and it asks you once whether you want to try; see [Which iPods](../reference/ipods.md).
 
 ## Install jacket
 
@@ -30,6 +30,8 @@ jacket can't look up that switch, so it asks you once per iPod: **Is the Finder'
 ## Choose the library
 
 Open jacket. It asks **Where does your music live?** Pick the folder that holds your artists. jacket reads the tags and changes nothing in there.
+
+If your music is on a Navidrome server, you can [connect to that](../guides/navidrome.md) instead. The rest of this page is the same.
 
 jacket opens **Selection**, a table with your whole library. Everything is ticked.
 

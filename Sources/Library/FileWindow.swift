@@ -2,23 +2,30 @@ import Darwin
 import Foundation
 
 public struct LibraryError: Error, Equatable, Sendable, CustomStringConvertible {
-    public enum Reason: String, Sendable, Codable { case unreachable, unreadable, notAudio, damaged }
+    public enum Reason: String, Sendable, Codable { case unreachable, unreadable, notAudio, damaged, changed }
     public let reason: Reason, path: String, detail: String
     public init(_ reason: Reason, _ path: String, _ detail: String = "") { self.reason = reason; self.path = path; self.detail = detail }
     public var description: String { "\(reason.rawValue): \(path)\(detail.isEmpty ? "" : " (\(detail))")" }
 }
 
 /// Reads parts of a file, never past its end, in as few requests as possible: every request costs a round trip to the NAS.
+/// The file may also be on a server; then `fetch` gets the parts.
 final class FileWindow {
     let path: String
     let size: Int
     private let fd: Int32
+    private let fetch: ((_ offset: Int, _ count: Int) throws -> [UInt8])?
     private var start = 0
     private var window: [UInt8] = []
     private(set) var requests = 0
 
+    init(path: String, size: Int, fetch: @escaping (_ offset: Int, _ count: Int) throws -> [UInt8]) {
+        self.path = path; self.size = size; self.fetch = fetch; fd = -1
+    }
+
     init(_ url: URL) throws {
         path = url.path
+        fetch = nil
         fd = open(path, O_RDONLY)
         guard fd >= 0 else { throw LibraryError(.unreadable, path, String(cString: strerror(errno))) }
         var s = stat()
@@ -27,7 +34,7 @@ final class FileWindow {
         // Only the parts asked for: no reading ahead over the network.
         _ = fcntl(fd, F_RDAHEAD, 0)
     }
-    deinit { close(fd) }
+    deinit { if fd >= 0 { close(fd) } }
 
     /// Up to `count` bytes; fewer only at the end of the file. Fetches at least `ahead` bytes when it has to ask.
     func read(_ offset: Int, _ count: Int, ahead: Int = 1 << 16) throws -> [UInt8] {
@@ -35,16 +42,16 @@ final class FileWindow {
         let count = min(count, size - offset)
         if offset < start || offset + count > start + window.count {
             let want = min(max(count, ahead), size - offset)
-            var buffer = [UInt8](repeating: 0, count: want)
-            var got = 0
-            while got < want {
+            var buffer = try fetch?(offset, want) ?? [UInt8](repeating: 0, count: want)
+            var got = fetch == nil ? 0 : min(buffer.count, want)
+            while fetch == nil, got < want {
                 let n = buffer.withUnsafeMutableBytes { pread(fd, $0.baseAddress! + got, want - got, off_t(offset + got)) }
                 if n < 0 { if errno == EINTR { continue }; throw LibraryError(.unreadable, path, String(cString: strerror(errno))) }
                 if n == 0 { break }
                 got += n
             }
             requests += 1
-            if got < want { buffer.removeLast(want - got) }
+            if buffer.count > got { buffer.removeLast(buffer.count - got) }
             window = buffer
             start = offset
         }

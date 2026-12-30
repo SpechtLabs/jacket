@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import Library
+import Navidrome
 import PodDB
 import PodDevice
 import PodDiagnostics
@@ -14,6 +15,10 @@ public enum DemoScene: String, CaseIterable, Sendable {
     case firstRun = "first-run", scanning, libraryMissing = "library-missing"
     case noPod = "no-ipod", neverPod = "never-ipod", noDisk = "no-disk", unknownPod = "unknown-ipod", newPod = "new-ipod", needsSetup = "no-database", blank = "empty-disk", unreadable, arriving, finderCheck = "finder-check", erasing, experimental, unsupported, otherLibrary = "other-library"
     case healthyDisk = "healthy-disk", wornDisk = "worn-disk", littleKnown = "little-known", diskTest = "disk-test"
+    case playlists, plays, playlistChanges = "playlist-changes", connect, signIn = "sign-in", serverAway = "server-away"
+
+    /// The music comes from an invented Navidrome server.
+    var isOnServer: Bool { [.playlists, .plays, .playlistChanges, .serverAway].contains(self) }
 }
 
 /// Invented music and an invented iPod. Touches no files outside its own temporary folder and no devices.
@@ -24,12 +29,20 @@ public final class DemoBackend: Backend, @unchecked Sendable {
     private let lock = NSLock()
     private var state: PodState?
     private var device: Device = .none
+    private var kept = PlayCountSummary()
     private var feed: AsyncStream<Device>.Continuation?
     /// Pause between two tracks of a pretended sync.
     let pace: Duration
 
     static let guid = FireWireGUID("000A27001DEC0DE5")!
     public static let root = URL(filePath: "/Volumes/Media/Music", directoryHint: .isDirectory)
+
+    public static let server = URL(string: "https://music.example.org")!
+    private struct Server: LibraryServer {
+        func fetch(_ track: LibraryTrack, to file: URL, isCancelled: @escaping @Sendable () -> Bool) throws {}
+        func coverData(for track: LibraryTrack) throws -> Data? { nil }
+        func isReachable() -> Bool { true }
+    }
 
     /// The model that plays the iPod.
     let model: PodModel
@@ -46,10 +59,21 @@ public final class DemoBackend: Backend, @unchecked Sendable {
         default: PodModel(orderNumber: "MC293")!
         }
         self.model = model ?? usual
-        library = Self.makeLibrary()
+        let music = Self.makeLibrary()
+        library = scene.isOnServer ? Library(root: Self.server, tracks: music.tracks, server: Server(), playlists: Self.makePlaylists(music)) : music
         var pod = Self.makePod(library, now: now)
         pod.model = self.model; pod.modelName = self.model.name
         switch scene {
+        case .playlists, .plays, .playlistChanges:
+            let ids = Dictionary(uniqueKeysWithValues: pod.tracks.compactMap { t in t.record.map { ($0.source, t.persistentID) } })
+            pod.playlists = library.playlists.dropFirst().filter { $0.sharedBy == nil }.map { p in PodPlaylist(persistentID: UInt64.random(in: 1 ... .max), name: p.name, tracks: p.tracks.compactMap { ids[$0] }, source: p.id) }
+            if scene == .plays {
+                pod.tracks = Self.tracks(Self.wanted(library), offset: 0, added: now.addingTimeInterval(-40 * 86400))
+                let all = Dictionary(uniqueKeysWithValues: pod.tracks.map { ($0.record!.source, $0.persistentID) })
+                pod.playlists = library.playlists.filter { $0.sharedBy == nil }.map { p in PodPlaylist(persistentID: UInt64.random(in: 1 ... .max), name: p.name, tracks: p.tracks.compactMap { all[$0] }, source: p.id) }
+                var news = PlayCountSummary(); news.plays = 48; news.ratings = 3
+                pod.news = news
+            }
         case .upToDate: pod.tracks = Self.tracks(Self.wanted(library), offset: 0, added: now.addingTimeInterval(-40 * 86400)); pod.lastSync = now.addingTimeInterval(-600)
         case .tooMuch: pod.capacity = 55_300_000_000; pod.freeSpace = 300_000_000
         case .interrupted: pod.interruption = Interruption(started: now.addingTimeInterval(-86400), done: 43, total: 160, leftovers: ["iPod_Control/Music/F07/QK3PZD.m4a"])
@@ -62,7 +86,7 @@ public final class DemoBackend: Backend, @unchecked Sendable {
             pod.tracks = []; pod.lastSync = nil; pod.libraryRoot = nil
             pod.capacity = Int64((self.model.gigabytes ?? (self.model.family == .nano ? 8 : self.model.family == .mini ? 4 : 30)) * 997_500_000); pod.freeSpace = pod.capacity - 300_000_000
         }
-        state = scene == .neverPod || scene == .firstRun || scene == .scanning ? nil : pod
+        state = scene == .neverPod || scene == .firstRun || scene == .scanning || scene == .connect || scene == .signIn ? nil : pod
         var connected = ConnectedPod(id: Self.guid.description, name: pod.name, volume: URL(filePath: "/Volumes/IPOD"), state: pod, model: self.model)
         if scene == .unreadable { connected.state = nil; connected.problem = .unreadable; state = nil }
         if scene == .needsSetup || scene == .littleKnown { connected.state = nil; connected.problem = .needsSetup; connected.name = "IPOD"; state = nil }
@@ -70,7 +94,7 @@ public final class DemoBackend: Backend, @unchecked Sendable {
         // As the gate would say about a real one.
         if self.model.generation.capabilities == nil { connected.state = nil; connected.problem = .unsupported; state = nil }
         if scene == .finderCheck { connected.finderMaySync = true }
-        device = switch scene { case .noPod, .neverPod, .firstRun, .scanning, .arriving: .none; case .noDisk: .withoutDisk(AttachedPod(id: Self.guid.description, model: self.model)); default: .pod(connected) }
+        device = switch scene { case .noPod, .neverPod, .firstRun, .scanning, .arriving, .connect, .signIn: .none; case .noDisk: .withoutDisk(AttachedPod(id: Self.guid.description, model: self.model)); default: .pod(connected) }
     }
 
     /// What the Mac remembers from before, and which tracks are new since then.
@@ -79,10 +103,11 @@ public final class DemoBackend: Backend, @unchecked Sendable {
     public func devices() -> AsyncStream<Device> { AsyncStream { c in lock.withLock { feed = c; c.yield(device) } } }
     public func currentDevice() async -> Device { lock.withLock { device } }
 
-    public func scan(_ root: URL, progress: @escaping @Sendable (Int, Int) -> Void) async throws -> Library {
+    public func scan(_ source: LibrarySource, progress: @escaping @Sendable (Int, Int) -> Void) async throws -> Library {
         let n = library.tracks.count
         switch scene {
-        case .libraryMissing: throw LibraryError(.unreachable, root.path)
+        case .libraryMissing: throw LibraryError(.unreachable, source.root.path)
+        case .serverAway: throw NavidromeError.unreachable("")
         case .scanning: progress(1400, n); try await Task.sleep(for: .seconds(3600))
         case .firstRun: for i in stride(from: 0, through: n, by: 25) { progress(i, n); try await Task.sleep(for: .milliseconds(15)) }
         default: break
@@ -90,9 +115,19 @@ public final class DemoBackend: Backend, @unchecked Sendable {
         return library
     }
 
+    public func connect(to address: String, signIn: NavidromeSignIn) async throws -> NavidromeAccount {
+        try await Task.sleep(for: pace * 4)
+        guard signIn != .none || !address.contains("private") else { throw NavidromeError.signInNeeded }
+        return NavidromeAccount(address: NavidromeAccount.addresses(from: address).first ?? Self.server, signIn: signIn)
+    }
+    public func find(_ address: String) async -> URL? { NavidromeAccount.addresses(from: address).first }
+    public func report(to account: NavidromeAccount) async -> (report: PlayReport, error: NavidromeError?) {
+        lock.withLock { var r = PlayReport(); r.sent = kept; kept = PlayCountSummary(); return (r, nil) }
+    }
+
     public func cover(of track: LibraryTrack, in library: Library) async -> Data? { track.cover.map { Self.cover($0.sha256) } }
 
-    public func sync(_ plan: SyncPlan, library: Library, pod: ConnectedPod, control: SyncControl, onEvent: @escaping @Sendable (SyncEvent) -> Void) async throws -> SyncReport {
+    public func sync(_ plan: SyncPlan, library: Library, pod: ConnectedPod, keepsPlays: Bool, control: SyncControl, onEvent: @escaping @Sendable (SyncEvent) -> Void) async throws -> SyncReport {
         var report = SyncReport(started: .now, ended: .now, ending: .complete, backupID: "demo")
         report.total = plan.count
         onEvent(.phase(.backingUp))
@@ -136,8 +171,13 @@ public final class DemoBackend: Backend, @unchecked Sendable {
         }
         onEvent(.phase(.finishing))
         report.ended = .now
+        report.playlists = plan.playlists.count
         lock.withLock {
-            state!.tracks = tracks; state!.freeSpace += Int64(freed - used); state!.lastSync = .now; state!.libraryRoot = library.root.path; state!.interruption = nil
+            if keepsPlays, let n = state!.news { kept = n; report.playCounts = n }
+            state!.news = nil
+            let ids = Dictionary(tracks.compactMap { t in t.record.map { ($0.source, t.persistentID) } }, uniquingKeysWith: { a, _ in a })
+            state!.playlists = plan.selection.playlists.map { p in PodPlaylist(persistentID: UInt64.random(in: 1 ... .max), name: p.name, tracks: p.tracks.compactMap { ids[$0] }, source: p.id) }
+            state!.tracks = tracks; state!.freeSpace += Int64(freed - used); state!.lastSync = .now; state!.libraryRoot = library.place; state!.interruption = nil
             var p = pod
             p.state = state
             device = .pod(p)
@@ -236,6 +276,15 @@ public final class DemoBackend: Backend, @unchecked Sendable {
         return Library(root: root, tracks: tracks.filter { seen.insert($0.path).inserted }.sorted { $0.path < $1.path })
     }
 
+    static func makePlaylists(_ l: Library) -> [LibraryPlaylist] {
+        let songs = wanted(l)
+        func list(_ id: String, _ name: String, _ n: Int, by other: String? = nil) -> LibraryPlaylist {
+            var r = Random(name)
+            return LibraryPlaylist(id: id, name: name, sharedBy: other, tracks: (0..<n).map { _ in songs.randomElement(using: &r)!.path })
+        }
+        return [list(LibraryPlaylist.favoritesID, "Favorites", 31), list("1", "Early train", 24), list("2", "Kitchen", 42), list("3", "Long way home", 18), list("4", "Rain on the tent", 27), list("5", "Sunday, slowly", 35, by: "ines")]
+    }
+
     static func podTrack(_ t: LibraryTrack, id: UInt64, added: Date) -> PodTrack {
         PodTrack(persistentID: id, title: t.tags.title, artist: t.tags.artist, album: t.tags.album, albumArtist: t.tags.albumArtist, path: "iPod_Control/Music/F\(id % 50)/\(id).m4a",
                  size: ConversionTarget(for: t.format).estimatedSize(of: t), record: RecordEntry(t, persistentID: id, coverHash: t.cover?.sha256, added: added))
@@ -270,7 +319,7 @@ public final class DemoBackend: Backend, @unchecked Sendable {
         }
         let ours = tracks(list, offset: 0, added: now.addingTimeInterval(-290 * 86400)), other = (0..<96).map { PodTrack(persistentID: UInt64($0) + 1 << 32, title: "Field Recording \($0 + 1)", artist: "Marlow", album: "Field Recordings", albumArtist: "", path: "x", size: 9_000_000, record: nil) }
         let capacity: Int64 = 148_000_000_000, used = (ours + other).reduce(Int64(0)) { $0 + Int64($1.size) } + 300_000_000
-        return PodState(guid: guid, name: "Marlow's iPod", modelName: "", capacity: capacity, freeSpace: capacity - used, tracks: ours + other, libraryRoot: root.path, lastSync: now.addingTimeInterval(-3 * 86400))
+        return PodState(guid: guid, name: "Marlow's iPod", modelName: "", capacity: capacity, freeSpace: capacity - used, tracks: ours + other, libraryRoot: l.place, lastSync: now.addingTimeInterval(-3 * 86400))
     }
 
     /// A cover drawn from the album's name.
@@ -301,12 +350,15 @@ public final class DemoBackend: Backend, @unchecked Sendable {
         let backend = DemoBackend(scene, model: pod, pace: pace), name = "jacket-demo-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString.prefix(8))"
         let home = URL.temporaryDirectory.appending(path: name, directoryHint: .isDirectory), preferences = Preferences(inMemory: ())
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        if scene != .firstRun { preferences.libraryPath = root.path; preferences.hasSeenWelcome = scene != .newPod }
+        if scene.isOnServer { preferences.serverAddress = server; preferences.sendPlays = true }
+        if scene != .firstRun, scene != .connect, scene != .signIn { preferences.libraryPath = root.path; preferences.hasSeenWelcome = scene != .newPod }
         if let s = backend.remembered { try? PodStateStore(folder: home.appending(path: "iPods", directoryHint: .isDirectory)).save(s) }
         // Everything but the arrivals was known at the last sync.
         var ticks = Ticks()
-        if scene != .firstRun, scene != .newPod { ticks.known = Set(backend.library.tracks.filter { !arrivals.contains($0.folder) }.map { Ticks.key($0.path) }) }
-        if let data = try? JSONEncoder().encode(ticks) { try? data.write(to: home.appending(path: "ticks.json")) }
+        if ![.firstRun, .connect, .signIn, .newPod].contains(scene) { ticks.known = Set(backend.library.tracks.filter { !arrivals.contains($0.folder) }.map { Ticks.key($0.path) }) }
+        // Something that only comes along with a playlist.
+        if scene.isOnServer, scene != .plays { ticks.set(backend.library.tracks.filter { $0.folder.hasPrefix("The Paper Meridians/Fold") }.map(\.path), false) }
+        if let data = try? JSONEncoder().encode(ticks) { try? data.write(to: home.appending(path: scene.isOnServer ? "ticks-navidrome.json" : "ticks.json")) }
         if scene == .past || scene == .selection || scene == .changes { try? JSONEncoder().encode(history()).write(to: home.appending(path: "history.json")) }
         if scene == .wornDisk { try? ReadingStore(folder: home.appending(path: "Diagnostics", directoryHint: .isDirectory)).save(readings(now: .now), of: guid.description) }
         return AppModel(backend: backend, preferences: preferences, home: home)
@@ -315,10 +367,11 @@ public final class DemoBackend: Backend, @unchecked Sendable {
     /// Goes to the state the scene is about, as soon as the model has the library and the iPod.
     @MainActor public static func play(_ scene: DemoScene, on model: AppModel) async {
         let isDiagnosis = [.healthyDisk, .wornDisk, .littleKnown, .diskTest].contains(scene)
-        for _ in 0..<200 where model.libraryState != .ready || (isDiagnosis ? model.connectedPod == nil : model.podState == nil) { if [.firstRun, .scanning, .libraryMissing, .neverPod, .unreadable, .needsSetup, .blank].contains(scene) || !isDiagnosis && model.connectedPod?.problem == .unsupported { return }; try? await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<200 where model.libraryState != .ready || (isDiagnosis ? model.connectedPod == nil : model.podState == nil) { if [.firstRun, .scanning, .libraryMissing, .neverPod, .unreadable, .needsSetup, .blank, .connect, .signIn, .serverAway].contains(scene) || !isDiagnosis && model.connectedPod?.problem == .unsupported { return }; try? await Task.sleep(for: .milliseconds(20)) }
         switch scene {
         case .selection, .tooMuch, .noPod: model.show(.selection)
-        case .changes, .interrupted, .otherLibrary: model.show(.changes)
+        case .playlists: model.show(.playlists)
+        case .changes, .playlistChanges, .interrupted, .otherLibrary: model.show(.changes)
         case .stopped: model.show(.changes); model.sync()
         case .arriving: try? await Task.sleep(for: .milliseconds(1500)); await model.demoBackend?.arrive()
         case .erasing: model.decide(use: true, erase: true); model.show(.pod)

@@ -1,13 +1,14 @@
 import Foundation
 
 public enum NoteAction: Sendable, Hashable {
-    case retryLibrary, chooseLibrary, rescan, showChanges, showSelection, showPodInFinder, showFailed, sync, showDiagnostics
+    case retryLibrary, chooseLibrary, rescan, showChanges, showSelection, showPodInFinder, showFailed, sync, showDiagnostics, connectServer, sendPlays
     case openFinder, finderIsOff, tryExperimental, dontErase, usePod, leavePodAlone, setUpPod, tryEject, checkPod, dontSync
     case dismiss(String)
 
     public var label: String {
         switch self {
-        case .retryLibrary, .checkPod, .tryEject: "Try again"
+        case .retryLibrary, .checkPod, .tryEject, .sendPlays: "Try again"
+        case .connectServer: "Connect again\u{2026}"
         case .chooseLibrary: "Choose library folder\u{2026}"
         case .rescan: "Rescan"
         case .showChanges: "Review the changes"

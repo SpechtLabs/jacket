@@ -1,6 +1,7 @@
 import Convert
 import Foundation
 import Library
+import Navidrome
 import PodDB
 import PodDevice
 import PodDiagnostics
@@ -21,10 +22,15 @@ jacket-cli: puts a music library on an iPod
   jacket-cli sync <volume> <library>     does it
   jacket-cli eject <volume>
 
-A volume is a mounted iPod or any folder laid out like one. plan and sync make the iPod match the selection:
+A volume is a mounted iPod or any folder laid out like one. A library is a folder, or the address of a Navidrome server
+such as https://music.example.org. If that wants a sign-in, set JACKET_NAVIDROME_USER and JACKET_NAVIDROME_PASSWORD, or
+JACKET_NAVIDROME_API_KEY. plan and sync make the iPod match the selection:
 tracks jacket put there earlier and that aren't selected are removed. Music from elsewhere stays.
 
   --only <path>          select just this file or folder of the library; can be repeated
+  --playlist <name>      only this playlist and its songs, from Navidrome; can be repeated, and "Favorites" is one
+  --no-playlists         no playlists on the iPod, only songs
+  --report-plays         with sync: tells Navidrome what was played and rated on the iPod
   --aac <kbit/s>         for Opus and Vorbis files, 256 unless given
   --start-fresh          also remove music that jacket didn't put there
   --no-artwork           leave out covers
@@ -48,18 +54,18 @@ func size(_ bytes: some BinaryInteger) -> String { Int64(bytes).formatted(.byteC
 func warn(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }
 
 struct Arguments {
-    var values: [String] = [], flags: Set<String> = [], only: [String] = [], options: [String: String] = [:]
+    var values: [String] = [], flags: Set<String> = [], only: [String] = [], playlists: [String] = [], options: [String: String] = [:]
     init(_ list: [String]) throws {
         var i = list.startIndex
         while i < list.endIndex {
             let a = list[i]
             i += 1
             switch a {
-            case "--only", "--home", "--aac", "--read-test":
+            case "--only", "--playlist", "--home", "--aac", "--read-test":
                 guard i < list.endIndex else { throw fail("\(a) needs a value") }
-                if a == "--only" { only.append(list[i]) } else { options[a] = list[i] }
+                if a == "--only" { only.append(list[i]) } else if a == "--playlist" { playlists.append(list[i]) } else { options[a] = list[i] }
                 i += 1
-            case "--everything", "--start-fresh", "--no-artwork", "--no-read-back", "--experimental", "--without-backup", "--json", "--anonymous": flags.insert(a)
+            case "--everything", "--start-fresh", "--no-artwork", "--no-read-back", "--experimental", "--without-backup", "--json", "--anonymous", "--no-playlists", "--report-plays": flags.insert(a)
             default:
                 guard !a.hasPrefix("-") else { throw fail("unknown option \(a)") }
                 values.append(a)
@@ -80,6 +86,7 @@ struct Arguments {
 func describe(_ r: ChangeReason) -> String {
     switch r {
     case .ticked: "selected"
+    case .inPlaylist(let name): "on the playlist \(name)"
     case .newInLibrary: "new in the library"
     case .betterCopy(let a, let b): "\(a) became \(b) in the library"
     case .audioChanged: "other audio in the library"
@@ -117,9 +124,33 @@ func describe(_ e: any Error) -> String {
     case SyncError.tooMuchSelected(let n): "The selection doesn't fit: \(size(n)) too much."
     case SyncError.podFailed(let why): "The iPod stopped taking data: \(why). Everything up to the last database write is on it."
     case SyncError.internalCheckFailed(let what): "The new \(what) didn't pass its check, so it wasn't written."
+    case let e as NavidromeError: describe(e)
     case let e as EjectError: e.isBusy ? "A program is still using the iPod." : "The iPod can't be ejected (\(e.status))."
     default: "\(e)"
     }
+}
+
+func describe(_ e: NavidromeError) -> String {
+    switch e {
+    case .unreachable(let why): "The server doesn't answer. \(why)"
+    case .signInNeeded: "The server wants a sign-in. Set JACKET_NAVIDROME_USER and JACKET_NAVIDROME_PASSWORD, or JACKET_NAVIDROME_API_KEY."
+    case .signInWrong: "The server doesn't accept this sign-in."
+    case .notNavidrome(let what): "That isn't a Navidrome server. It answers with \(what)."
+    case .notAllowed: "The server doesn't allow this account to do that."
+    case .notFound: "The server doesn't know that any more."
+    case .refused(let why): "The server refused: \(why)"
+    case .busy: "Navidrome is reading its own library. Try again when that's done."
+    case .cancelled: "Stopped."
+    }
+}
+
+/// The server, if the library is one.
+func server(_ args: Arguments) throws -> NavidromeAccount? {
+    let text = try args.value(1, "the library")
+    guard text.hasPrefix("http://") || text.hasPrefix("https://") else { return nil }
+    let e = ProcessInfo.processInfo.environment
+    let signIn: NavidromeSignIn = e["JACKET_NAVIDROME_API_KEY"].map { .apiKey($0) } ?? e["JACKET_NAVIDROME_USER"].map { .password(user: $0, e["JACKET_NAVIDROME_PASSWORD"] ?? "") } ?? .none
+    return try NavidromeClient.connect(to: text, signIn: signIn)
 }
 
 /// Asks the gate, and says so if the iPod isn't just without a database but empty.
@@ -139,8 +170,14 @@ func showBasics(_ pod: Pod) {
 }
 
 func scan(_ args: Arguments) async throws -> Library {
-    let root = URL(filePath: try args.value(1, "the library folder"), directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: args.home, withIntermediateDirectories: true)
+    if let account = try server(args) {
+        let library = try await NavidromeSource(account, cache: args.home.appending(path: "navidrome.json")).scan()
+        for p in library.problems { warn("\(p)") }
+        warn("\(library.tracks.count) songs and \(library.playlists.count - 1) playlists on Navidrome, \(library.filesRead) songs read")
+        return library
+    }
+    let root = URL(filePath: try args.value(1, "the library folder"), directoryHint: .isDirectory)
     let library = try await LibraryScanner(root: root, cache: args.home.appending(path: "library.json")).scan()
     for p in library.problems { warn("\(p)") }
     return library
@@ -148,12 +185,18 @@ func scan(_ args: Arguments) async throws -> Library {
 
 func makePlan(_ args: Arguments, _ library: Library, _ state: PodState) throws -> SyncPlan {
     let only = args.only.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
-    func isWanted(_ p: String) -> Bool { only.isEmpty || only.contains { p == $0 || p.hasPrefix($0 + "/") } }
+    let isAll = only.isEmpty && args.playlists.isEmpty
+    let lists = try args.flags.contains("--no-playlists") ? [] : isAll ? library.playlists.filter { $0.sharedBy == nil } : args.playlists.map { name in
+        guard let l = library.playlists.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else { throw fail("There's no playlist \(name).") }
+        return l
+    }
+    let listed = Set(lists.flatMap(\.tracks))
+    func isWanted(_ p: String) -> Bool { isAll || listed.contains(p) || only.contains { p == $0 || p.hasPrefix($0 + "/") } }
     for o in only where !library.tracks.contains(where: { $0.path == o || $0.path.hasPrefix(o + "/") }) { throw fail("\(o) isn't in the library") }
     let rate = try args.options["--aac"].map { v in guard let n = Int(v), (96...320).contains(n) else { throw fail("--aac takes 96 to 320") }; return n } ?? 256
     let wanted = library.tracks.filter { isWanted($0.path) }.map { Selection.Wanted($0) }
     let leftOut = Dictionary(uniqueKeysWithValues: library.tracks.filter { !isWanted($0.path) }.map { ($0.path, Selection.LeftOut.unticked) })
-    return SyncPlan(Selection(libraryRoot: library.root, wanted: wanted, leftOut: leftOut, aacBitRate: rate), for: state, startFresh: args.flags.contains("--start-fresh"))
+    return SyncPlan(Selection(libraryRoot: library.root, wanted: wanted, leftOut: leftOut, leftOutAudio: Dictionary(library.tracks.filter { !isWanted($0.path) }.map { ($0.audioID, .unticked) }, uniquingKeysWith: { a, _ in a }), aacBitRate: rate, playlists: lists), for: state, startFresh: args.flags.contains("--start-fresh"))
 }
 
 func show(_ plan: SyncPlan) {
@@ -161,6 +204,7 @@ func show(_ plan: SyncPlan) {
         let sign = switch c.kind { case .add(_, _, let old): old == nil ? "+" : "±"; case .remove: "-"; case .update: "~" }
         print("\(sign) \(c.artist) - \(c.album) - \(c.title)  [\(describe(c.reason))]")
     }
+    for p in plan.playlists { print("\(p.kind == .add ? "+" : p.kind == .remove ? "-" : "~") playlist \(p.name), \(p.count) songs") }
     print("\(plan.additions.count) to add, \(plan.removals.count) to remove, \(plan.updates.count) to update; \(size(plan.space.freeAfter)) free afterwards")
     if let other = plan.otherLibrary { print("This iPod was filled from \(other).") }
 }
@@ -264,6 +308,8 @@ func main() async throws {
         print("  database      version \(db.version), signature scheme \(db.signatureScheme), sections \(db.sectionKinds)")
         print("  music         \(state.tracks.count) tracks, \(size(state.tracks.reduce(0) { $0 + $1.size })); \(state.jacketTracks.count) from jacket")
         print("  playlists     \(max(db.playlists.count - 1, 0))")
+        for p in state.playlists ?? [] { print("    \(p.name), \(p.tracks.count) songs\(p.source == nil ? "" : ", from jacket")") }
+        if let n = state.news, !n.isEmpty { print("  since last sync  \(n.plays) plays, \(n.ratings) ratings") }
         if let d = state.lastSync { print("  last sync     \(d.formatted(.iso8601))") }
         if let i = state.interruption { print("  A sync was cut off: \(i.done) of \(i.total) changes made it, \(i.leftovers.count) files are left over.") }
 
@@ -334,6 +380,8 @@ func main() async throws {
         var options = SyncOptions(backups: args.backups, workFolder: args.work)
         options.writesArtwork = !args.flags.contains("--no-artwork")
         options.readsBack = !args.flags.contains("--no-read-back")
+        let account = args.flags.contains("--report-plays") ? try server(args) : nil
+        if account != nil { options.outbox = PlayOutbox(folder: args.home.appending(path: "Plays", directoryHint: .isDirectory)) }
         options.acceptsExperimental = args.flags.contains("--experimental")
         #if DEBUG
         let faults = Faults()
@@ -363,6 +411,12 @@ func main() async throws {
         if let now = Pod(at: pod.layout.volume) { try PodStateStore(folder: args.home.appending(path: "iPods", directoryHint: .isDirectory)).save(PodState(reading: now)) }
         print("\(report.ending.rawValue): \(report.added) added (\(report.converted) converted), \(report.kept ?? 0) kept, \(report.removed) removed, \(report.updated) updated, \(report.failures.count) failed, \(report.remaining) not reached; \(size(report.bytesAdded)) in \(Int(report.ended.timeIntervalSince(report.started))) s")
         if !report.playCounts.isEmpty { print("from the iPod: \(report.playCounts.plays) plays, \(report.playCounts.skips) skips, \(report.playCounts.ratings) ratings") }
+        if let n = report.playlists, n > 0 { print("\(n) playlists changed") }
+        if let account, let outbox = options.outbox {
+            let (told, error) = NavidromeClient(account).report(outbox)
+            print("Navidrome: \(told.sent.plays) plays and \(told.sent.ratings) ratings reported, \(told.waiting.plays) plays and \(told.waiting.ratings) ratings waiting")
+            if let error { warn(describe(error)) }
+        }
         if !report.cleaned.isEmpty { print("removed \(report.cleaned.count) files left over from a sync that was cut off") }
         if !report.coversMissing.isEmpty { print("\(report.coversMissing.count) covers couldn't be read") }
         if report.artworkSkipped { print("The iPod's artwork database can't be read, so covers were left out.") }

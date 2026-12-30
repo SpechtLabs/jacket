@@ -26,6 +26,8 @@ The sidebar narrows the table to albums or singles, and the search field to a na
 
 ![Albums as covers, with a mark on those that go on the iPod](/images/albums-dark.png)
 
+With Navidrome as the source, there's also a page for [playlists](navidrome.md#take-playlists-along).
+
 ## Make it fit
 
 The bar at the bottom counts sizes *after* conversion. If the selection is too large, it runs past the end in red and says by how much. Untick something until it fits; jacket never picks for you.
@@ -48,7 +50,7 @@ Turn on **Settings > Sync when an iPod is connected**, and jacket reads your lib
 
 jacket still leaves these to you:
 
-- The first sync of an iPod, and everything that needs an answer: music from elsewhere, another library folder, the question about the Finder.
+- The first sync of an iPod, and everything that needs an answer: music from elsewhere, music from another library, the question about the Finder.
 - A sync that would remove more than 25 songs, or more than a quarter of what jacket put on the iPod. Maybe your library just isn't complete at the moment, so jacket shows the number and waits.
 
 While it reads the library, **Don't Sync** calls it off. Ticking or unticking something does too.

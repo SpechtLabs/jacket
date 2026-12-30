@@ -33,7 +33,7 @@ public struct LibraryTags: Sendable, Hashable, Codable {
 
 /// Where a track's cover comes from, and a hash of the picture so that a changed cover is noticed.
 public struct LibraryCover: Sendable, Hashable, Codable {
-    /// Picture file relative to the library folder; nil if the picture is inside the audio file.
+    /// Picture file relative to the library folder, or the server's name for it; nil if the picture is inside the audio file.
     public var file: String?
     public var sha256: String
     public init(file: String?, sha256: String) { self.file = file; self.sha256 = sha256 }
@@ -51,8 +51,13 @@ public struct LibraryTrack: Sendable, Hashable, Codable, Identifiable {
     public var cover: LibraryCover?
     /// Identifies the audio regardless of tags and file name.
     public var audioID: String
+    /// The server's name for this song, which stays when the song gets another path.
+    public var songID: String?
+    /// The server's name for its album.
+    public var albumID: String?
 
-    public init(path: String, size: Int, modified: Int64, format: LibraryFormat, tags: LibraryTags, cover: LibraryCover?, audioID: String) {
+    public init(path: String, size: Int, modified: Int64, format: LibraryFormat, tags: LibraryTags, cover: LibraryCover?, audioID: String, songID: String? = nil) {
+        self.songID = songID
         self.path = path; self.size = size; self.modified = modified; self.format = format; self.tags = tags; self.cover = cover; self.audioID = audioID
     }
 
@@ -60,6 +65,23 @@ public struct LibraryTrack: Sendable, Hashable, Codable, Identifiable {
     /// Folder relative to the library: the album, or an artist's "Singles".
     public var folder: String { (path as NSString).deletingLastPathComponent }
     public var isSingle: Bool { (folder as NSString).lastPathComponent == "Singles" }
+}
+
+extension LibraryTrack {
+    /// Reads a file on a server through `fetch`, with the same readers as a file in a folder: the same audio gets the same
+    /// ``audioID`` either way. `picture` is false if the album has a picture of its own.
+    package static func reading(_ path: String, size: Int, songID: String, picture: Bool, fetch: @escaping (_ offset: Int, _ count: Int) throws -> [UInt8]) throws -> LibraryTrack {
+        let p = try LibraryScanner.parse(FileWindow(path: path, size: size, fetch: fetch), (path as NSString).pathExtension, wantsPicture: picture)
+        var tags = p.tags
+        tags.fillIn(from: path)
+        return LibraryTrack(path: path, size: size, modified: 0, format: p.format, tags: tags, cover: p.picture.map { LibraryCover(file: nil, sha256: LibraryCover.hash(Data($0))) }, audioID: p.audioID, songID: songID)
+    }
+    package static func picture(in path: String, size: Int, fetch: @escaping (_ offset: Int, _ count: Int) throws -> [UInt8]) throws -> Data? {
+        try LibraryScanner.parse(FileWindow(path: path, size: size, fetch: fetch), (path as NSString).pathExtension, wantsPicture: true).picture.map { Data($0) }
+    }
+}
+extension LibraryCover {
+    package static func hash(_ picture: Data) -> String { SHA256.hash(data: picture).map { String(format: "%02x", $0) }.joined() }
 }
 
 /// What the format readers hand back.

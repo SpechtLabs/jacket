@@ -1,10 +1,12 @@
 import JacketModel
+import PodSync
 import SwiftUI
 
 struct ChangesView: View {
     @Environment(AppModel.self) private var model
+    private var isEmpty: Bool { model.changeRows.isEmpty && model.plan?.playlists.isEmpty != false && model.playsToSend == nil }
     var body: some View {
-        if let running = model.running { RunningList(running: running) } else if let latest = model.latest, model.changeRows.isEmpty { PastSyncList(sync: latest) } else if model.changeRows.isEmpty { Nothing() } else { PlannedList() }
+        if let running = model.running { RunningList(running: running) } else if let latest = model.latest, isEmpty { PastSyncList(sync: latest) } else if isEmpty { Nothing() } else { PlannedList() }
     }
 }
 
@@ -36,6 +38,12 @@ private struct PlannedList: View {
         List {
             if let latest = model.latest { Section { Text(latest.sum).font(.headline).monospacedDigit().listRowSeparator(.hidden) } }
             if model.connectedPod == nil { Section { Text("These will happen at the next sync.").foregroundStyle(.secondary).listRowSeparator(.hidden) } }
+            if let plays = model.playsToSend {
+                Section {
+                    PlainLine(symbol: "arrow.up", title: "Tell Navidrome about \(Wording.plays(plays))", detail: "From the iPod, since its last sync.", trailing: "")
+                }
+            }
+            if let lists = model.plan?.playlists, !lists.isEmpty { PlaylistSection(lists: lists, status: nil) }
             ForEach(ChangeSection.shown) { section in
                 let rows = model.changeRows.filter { $0.section == section }
                 if !rows.isEmpty {
@@ -50,7 +58,37 @@ private struct PlannedList: View {
         Button(row.section == .remove ? "Keep This on the iPod" : "Leave This Out of the Sync") { model.leaveOut(row, undo: undo) }.disabled(!model.canLeaveOut(row))
         if let path = model.libraryPath(of: row) {
             Button("Show in Selection") { model.search = row.artist; model.show(.selection) }
-            Button("Show in Finder") { Actions.show(path, model) }
+            Button(Actions.showLabel(model)) { Actions.show(path, model) }
+        }
+    }
+}
+
+/// A line without a cover.
+private struct PlainLine: View {
+    let symbol: String, title: String, detail: String, trailing: String
+    var section: ChangeSection?
+    var isDone = false
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Group { if isDone { Image(systemName: "checkmark").foregroundStyle(.green).bold() } else if let section { section.mark(13).foregroundStyle(Color.jacketAccent) } else { Image(systemName: symbol).font(.system(size: 13, weight: .heavy)).foregroundStyle(Color.jacketAccent) } }.frame(width: 18, height: 18).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) { Text(title).fontWeight(.medium); if !detail.isEmpty { Text(detail).font(.callout).foregroundStyle(.secondary) } }.padding(.top, 1)
+            Spacer(minLength: 12)
+            Text(trailing).monospacedDigit().foregroundStyle(.secondary).padding(.top, 1)
+        }.padding(.vertical, 3).accessibilityElement(children: .combine).accessibilityLabel("\(section.map { $0.spoken + " " } ?? "")\(title). \(detail) \(trailing)")
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+    }
+}
+
+private struct PlaylistSection: View {
+    let lists: [PlannedPlaylist], status: String?
+    var isDone = false
+    var body: some View {
+        Section {
+            ForEach(lists) { p in
+                PlainLine(symbol: "", title: p.name, detail: isDone ? "" : Wording.playlist(p), trailing: status ?? Wording.count(p.count, "song"), section: p.kind == .add ? .add : p.kind == .remove ? .remove : .update, isDone: isDone)
+            }
+        } header: {
+            HStack(alignment: .firstTextBaseline) { Text("Playlists").font(.headline).foregroundStyle(.primary); Text("Their songs are only copied once.").foregroundStyle(.secondary) }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader).alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         }
     }
 }
@@ -134,6 +172,7 @@ private struct RunningList: View {
                     let rows = model.runningRows.filter { $0.section == section }
                     if !rows.isEmpty { Section { ForEach(rows) { ChangeLine(row: $0, status: running.status($0)).id($0.id) } } header: { Heading(section: section, rows: rows) } }
                 }
+                if !model.runningPlaylists.isEmpty { PlaylistSection(lists: model.runningPlaylists, status: "waiting") }
             }
             .listStyle(.inset).scrollEdgeEffectStyle(.hard, for: .top)
             .onScrollPhaseChange { _, phase in if phase == .interacting { follows = false } }
@@ -152,6 +191,7 @@ struct PastSyncList: View {
                     Text(sync.sum).font(.title3.weight(.semibold)).monospacedDigit()
                     Text("Synced \(Wording.day(sync.report.ended, withTime: true)), in \(Wording.duration(sync.duration)).").foregroundStyle(.secondary)
                 }.padding(.vertical, 4)
+                if let sent = sync.sent { PlainLine(symbol: "", title: "Told Navidrome about \(Wording.plays(sent))", detail: "", trailing: "", isDone: true) }
                 ForEach(sync.summary, id: \.section) { line in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "checkmark").bold().foregroundStyle(.green).accessibilityHidden(true)
@@ -161,6 +201,7 @@ struct PastSyncList: View {
                     }.accessibilityElement(children: .combine).alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                 }
             }
+            if let lists = sync.playlists { PlaylistSection(lists: lists, status: nil, isDone: true) }
             ForEach(ChangeSection.shown) { section in
                 let rows = sync.rows.filter { $0.section == section }
                 if !rows.isEmpty { Section { ForEach(rows) { PastLine(row: $0) } } header: { Text(section.spoken).font(.headline).foregroundStyle(.primary) } }

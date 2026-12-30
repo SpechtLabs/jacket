@@ -28,6 +28,8 @@ final class SyncRun {
     private var filesToDelete: [String] = []
     private var onTheGoFiles: [URL] = []
     private var hasPlayCounts = false
+    /// The batch in the outbox that counts once the counts are on the iPod.
+    private var writtenDown: String?
     private var done = 0, uncommitted = 0, lastCommit = Date()
     private var report: SyncReport
 
@@ -49,12 +51,14 @@ final class SyncRun {
     func perform() async throws -> SyncReport {
         do {
             try prepare()
+            for (id, t) in plan.moved { if var e = entries[id] { e.source = t.path; e.songID = t.songID; entries[id] = e } }
             try removeTracks()
             try updateTracks()
             if report.ending == .complete { try await addTracks() }
             onEvent(.phase(.finishing))
+            report.playlists = plan.playlists.count
             record.lastSync = .now
-            record.libraryRoot = library.root.path
+            record.libraryRoot = library.place
             try commit(force: true)
             if !record.imported.isEmpty {
                 // Those files are gone now. A later one with the same content is a new one.
@@ -114,10 +118,15 @@ final class SyncRun {
     /// Plays, ratings and On-The-Go playlists made on the iPod, before track positions change.
     private func importFromPod() throws {
         var present: Set<String> = []
-        if let bytes = try? DurableFiles.contents(layout.playCounts) {
+        let bytes = try? DurableFiles.contents(layout.playCounts)
+        // What an earlier sync wrote down counts if that sync got as far as saving the counts on the iPod.
+        let aside = (try? DurableFiles.contents(layout.itunes.appending(path: Self.playCountsAside))).map(DurableFiles.sha256)
+        try options.outbox?.settle(guid) { [record] in record.imported.contains($0) || $0 == aside }
+        if let bytes {
             hasPlayCounts = true
             let hash = DurableFiles.sha256(bytes)
             present.insert(hash)
+            if !record.imported.contains(hash) { try writeDown(bytes, hash) }
             if !record.imported.contains(hash), let counts = try? PlayCounts(parsing: bytes), let summary = try? database.merge(counts) { report.playCounts = summary }
         }
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: layout.itunes.path)) ?? []).filter { $0.hasPrefix("OTGPlaylistInfo") }.sorted()
@@ -133,6 +142,47 @@ final class SyncRun {
             database.addPlaylist(named: title, trackIDs: tracks)
         }
         record.imported = present
+    }
+
+    private static let playCountsAside = "Play Counts.bak"
+
+    /// Notes for the library's server what was played and rated, before the counts become part of the database.
+    private func writeDown(_ bytes: [UInt8], _ hash: String) throws {
+        guard let outbox = options.outbox, library.server != nil, let counts = try? PlayCounts(parsing: bytes), counts.rows.count <= database.tracks.count else { return }
+        let songs = Set(library.tracks.compactMap(\.songID))
+        let byAudio = Dictionary(library.tracks.compactMap { t in t.songID.map { (t.audioID, $0) } }, uniquingKeysWith: { a, _ in a })
+        let news = zip(database.tracks, counts.rows).compactMap { t, r -> PlayBatch.Song? in
+            let rating = r.rating.flatMap { $0 <= 100 && $0 != t.rating ? Int($0) / 20 : nil }
+            guard r.plays > 0 || rating != nil, let e = entries[t.persistentID],
+                  // The track may have come from a folder, or from another server.
+                  let song = e.songID.flatMap({ songs.contains($0) ? $0 : nil }) ?? byAudio[e.audioID] else { return nil }
+            return PlayBatch.Song(id: song, title: t.tags.title, plays: Int(r.plays), lastPlayed: r.lastPlayed.date().map { min($0, .now) }, rating: rating)
+        }
+        guard !news.isEmpty else { return }
+        try outbox.add(PlayBatch(id: hash, pod: guid.description, place: library.place, songs: news))
+        writtenDown = hash
+    }
+
+    // MARK: Playlists
+
+    /// Makes jacket's playlists on the iPod what they should be, as far as their tracks are there. Runs before every save, so
+    /// that a sync that's cut short leaves playlists that work.
+    private func setPlaylists() {
+        let old = record.playlists ?? [], wanted = plan.selection.playlists
+        guard !old.isEmpty || !wanted.isEmpty else { return }
+        let here = Dictionary(database.tracks.map { ($0.persistentID, $0.id) }, uniquingKeysWith: { a, _ in a })
+        let bySource = Dictionary(entries.values.map { ($0.source, $0.persistentID) }, uniquingKeysWith: { a, _ in a })
+        var ids = Dictionary(old.map { ($0.source, $0.persistentID) }, uniquingKeysWith: { a, _ in a }), taken = Set(database.playlists.map(\.persistentID)).union(ids.values)
+        var lists: [(persistentID: UInt64, name: String, trackIDs: [UInt32])] = [], kept: [PlaylistEntry] = []
+        for l in wanted where !kept.contains(where: { $0.source == l.id }) {
+            let tracks = l.tracks.compactMap { (bySource[$0] ?? plan.matches[$0]).flatMap { here[$0] } }
+            guard !tracks.isEmpty else { continue }
+            if ids[l.id] == nil { var id = UInt64.random(in: 1...(.max)); while !taken.insert(id).inserted { id = .random(in: 1...(.max)) }; ids[l.id] = id }
+            lists.append((ids[l.id]!, l.name, tracks))
+            kept.append(PlaylistEntry(source: l.id, persistentID: ids[l.id]!))
+        }
+        database.setPlaylists(lists, managed: Set(old.map(\.persistentID)))
+        record.playlists = kept
     }
 
     // MARK: Changes
@@ -191,7 +241,7 @@ final class SyncRun {
 
     // MARK: Adding
 
-    private struct Job: Sendable { let change: PlannedChange, track: LibraryTrack, target: ConversionTarget, replacing: UInt64?, id: UInt64, path: String }
+    private struct Job: Sendable { let change: PlannedChange; var track: LibraryTrack; let target: ConversionTarget, replacing: UInt64?, id: UInt64, path: String }
     private enum Prepared: Sendable { case ready(ConvertedAudio), failed(ChangeFailure), cancelled }
 
     private func addTracks() async throws {
@@ -223,8 +273,8 @@ final class SyncRun {
         for (i, job) in jobs.enumerated() {
             if control.isStopping { report.ending = .stopped; break }
             for k in i..<min(i + window, jobs.count) where running[k] == nil {
-                let next = jobs[k], source = library.url(of: next.track), work = work, target = work.appending(path: "\(k)." + next.target.fileExtension(for: next.track.format))
-                running[k] = Task { await withCheckedContinuation { c in converting.addOperation { c.resume(returning: Self.convert(next, source, target, cancelled)) } } }
+                let next = jobs[k], library = library, work = work, target = work.appending(path: "\(k)." + next.target.fileExtension(for: next.track.format))
+                running[k] = Task { await withCheckedContinuation { c in converting.addOperation { c.resume(returning: Self.prepare(next, library, target, cancelled)) } } }
             }
             // Names go into the journal before the files exist.
             if i == journaled {
@@ -239,7 +289,7 @@ final class SyncRun {
             switch prepared {
             case .cancelled: report.ending = .stopped
             case .failed(let failure):
-                if !FileManager.default.fileExists(atPath: library.root.path) { report.ending = .libraryUnreachable; break }
+                if !library.isReachable { report.ending = .libraryUnreachable; break }
                 report.failures.append(.init(id: job.change.id, title: job.track.tags.title, failure: failure))
                 onEvent(.failed(job.change.id, failure))
                 done += 1
@@ -259,6 +309,23 @@ final class SyncRun {
             if report.ending != .complete { break }
             if i + 1 == journaled || Date().timeIntervalSince(lastCommit) > options.secondsPerCommit { try commit(force: false) }
         }
+    }
+
+    /// Gets the file from the server first if that's where it is, and converts it.
+    private static func prepare(_ job: Job, _ library: Library, _ target: URL, _ cancelled: SyncControl) -> Prepared {
+        guard let server = library.server else { return convert(job, library.url(of: job.track), target, cancelled) }
+        if cancelled.isStopping { return .cancelled }
+        let ext = (job.track.path as NSString).pathExtension
+        let original = target.deletingPathExtension().appendingPathExtension("original." + ext)
+        defer { try? FileManager.default.removeItem(at: original) }
+        do { try server.fetch(job.track, to: original, isCancelled: { cancelled.isStopping }) } catch {
+            if cancelled.isStopping { return .cancelled }
+            return .failed((error as? LibraryError)?.reason == .changed ? .sourceChanged : .sourceUnreadable)
+        }
+        // The date on the server doesn't matter: `fetch` has compared the file itself.
+        var fetched = job
+        fetched.track.modified = (try? original.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { Int64(($0.timeIntervalSince1970 * 1000).rounded()) } ?? 0
+        return convert(fetched, original, target, cancelled)
     }
 
     private static func convert(_ job: Job, _ source: URL, _ target: URL, _ cancelled: SyncControl) -> Prepared {
@@ -375,6 +442,7 @@ final class SyncRun {
     /// jacket's record, then the music database, and only then the deletions.
     private func commit(force: Bool) throws {
         guard force || uncommitted > 0 else { return }
+        setPlaylists()
         try DurableFiles.flushDrive(layout.volume)
         if artworkChanged, let artwork {
             try DurableFiles.replace(layout.artworkDatabase, with: checked(artwork), step: options.step)
@@ -401,9 +469,10 @@ final class SyncRun {
         // Also when they couldn't be merged: the file counts by position, and the positions have just changed.
         if hasPlayCounts {
             options.step("put play counts aside")
-            let old = layout.itunes.appending(path: "Play Counts.bak")
+            let old = layout.itunes.appending(path: Self.playCountsAside)
             if rename(layout.playCounts.path, old.path) != 0, errno != ENOENT { throw SyncError.podFailed("Play Counts can't be renamed") }
             hasPlayCounts = false
+            if let id = writtenDown { try options.outbox?.confirm(id, of: guid); writtenDown = nil }
         }
         for f in onTheGoFiles { options.step("drop \(f.lastPathComponent)"); try DurableFiles.remove(f) }
         onTheGoFiles = []

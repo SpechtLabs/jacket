@@ -17,20 +17,28 @@ public struct RecordEntry: Sendable, Codable, Hashable {
     /// Names to find the same recording again in a better copy.
     public var recordingID: String, releaseID: String
     public var added: Date
+    /// The server's name for the song, if the library is on one.
+    public var songID: String?
 
     /// The entry for a library track as it is now. `coverHash` is what was put on the iPod, which may lag behind the library.
     public init(_ track: LibraryTrack, persistentID: UInt64, coverHash: String?, added: Date) {
         self.persistentID = persistentID; self.coverHash = coverHash; self.added = added
+        songID = track.songID
         source = track.path; audioID = track.audioID; tagsHash = track.tags.podHash; sourceCodec = track.format.codec
         recordingID = track.tags.recordingID; releaseID = track.tags.releaseID
     }
 }
+
+/// A playlist that jacket put on the iPod.
+public struct PlaylistEntry: Sendable, Codable, Hashable { public var source: String, persistentID: UInt64 }
 
 /// Everything jacket remembers about an iPod. Lives on the iPod, next to the database it describes.
 public struct PodRecord: Sendable, Codable, Hashable {
     public var libraryRoot: String?
     public var lastSync: Date?
     public var entries: [RecordEntry] = []
+    /// The playlists that jacket keeps. Nil in records from before it did. All others are somebody else's.
+    public var playlists: [PlaylistEntry]?
     /// Hashes of files from the iPod (play counts, On-The-Go playlists) that are already in the database but may not be cleared away yet.
     var imported: Set<String> = []
 }
@@ -105,6 +113,16 @@ public struct PodTrack: Sendable, Codable, Hashable, Identifiable {
     public var id: UInt64 { persistentID }
 }
 
+/// A playlist on the iPod.
+public struct PodPlaylist: Sendable, Codable, Hashable {
+    public var persistentID: UInt64, name: String
+    /// Persistent ids of its tracks.
+    public var tracks: [UInt64]
+    /// Which one of the library's it is. Nil for those that jacket didn't make.
+    public var source: String?
+    public init(persistentID: UInt64, name: String, tracks: [UInt64], source: String?) { self.persistentID = persistentID; self.name = name; self.tracks = tracks; self.source = source }
+}
+
 /// What's on an iPod. Can be stored on the Mac, to plan while the iPod is away.
 public struct PodState: Sendable, Codable, Hashable {
     public var guid: FireWireGUID?
@@ -114,6 +132,10 @@ public struct PodState: Sendable, Codable, Hashable {
     public var model: PodModel?
     public var capacity: Int64, freeSpace: Int64
     public var tracks: [PodTrack]
+    /// Nil in states saved before jacket knew about playlists.
+    public var playlists: [PodPlaylist]?
+    /// What was played and rated on the iPod since the last sync.
+    public var news: PlayCountSummary?
     public var libraryRoot: String?
     public var lastSync: Date?
     public var interruption: Interruption?
@@ -152,6 +174,14 @@ public struct PodState: Sendable, Codable, Hashable {
         tracks = database.tracks.map { t in
             let g = t.tags
             return PodTrack(persistentID: t.persistentID, title: g.title, artist: g.artist, album: g.album, albumArtist: g.albumArtist, path: t.path, size: t.fileSize, record: entries[t.persistentID])
+        }
+        let ids = Dictionary(database.tracks.map { ($0.id, $0.persistentID) }, uniquingKeysWith: { a, _ in a })
+        let sources = Dictionary((saved.playlists ?? []).map { ($0.persistentID, $0.source) }, uniquingKeysWith: { a, _ in a })
+        playlists = database.playlists.filter { !$0.isMaster }.map { p in PodPlaylist(persistentID: p.persistentID, name: p.name, tracks: p.trackIDs.compactMap { ids[$0] }, source: sources[p.persistentID]) }
+        // Counts that are in the database already don't count twice.
+        if let bytes = try? DurableFiles.contents(pod.layout.playCounts), !saved.imported.contains(DurableFiles.sha256(bytes)), let counts = try? PlayCounts(parsing: bytes) {
+            var copy = database
+            news = try? copy.merge(counts)
         }
         libraryRoot = saved.libraryRoot
         lastSync = saved.lastSync

@@ -36,6 +36,14 @@
 	<string>jacket reads your iPod and puts the music you picked on it.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>jacket reads your music library. It never changes it.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>jacket reads your music from the Navidrome server you connect it to.</string>
+	<!-- Many Navidrome servers at home have no certificate. jacket tries https first and only talks to the address you type. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<key>NSDesktopFolderUsageDescription</key>
 	<string>jacket reads your music library. It never changes it.</string>
 	<key>NSDocumentsFolderUsageDescription</key>

@@ -6,7 +6,7 @@ createTime: 2026/12/29 00:30:00
 permalink: /reference/commands/
 ---
 
-`jacket-cli <command> <volume> …`, where a volume is a mounted iPod such as `/Volumes/IPOD`, or a folder laid out like one.
+`jacket-cli <command> <volume> …`, where a volume is a mounted iPod such as `/Volumes/IPOD`, or a folder laid out like one. A library is a folder, or the address of a Navidrome server such as `https://music.example.org`.
 
 | Command | Does | Changes the iPod |
 | ------- | ---- | ---------------- |
@@ -27,6 +27,9 @@ permalink: /reference/commands/
 | Option | For | Meaning |
 | ------ | --- | ------- |
 | `--only <path>` | `plan`, `sync` | A file or folder inside the library. Can be repeated. Without it, everything is selected |
+| `--playlist <name>` | `plan`, `sync` | From Navidrome: only this playlist and its songs. Can be repeated and combined with `--only`. `Favorites` is one |
+| `--no-playlists` | `plan`, `sync` | From Navidrome: songs only |
+| `--report-plays` | `sync` | Tells Navidrome what was played and rated on the iPod |
 | `--aac <kbit/s>` | `plan`, `sync` | Bit rate for Opus and Vorbis, 96 to 320. Default: 256 |
 | `--start-fresh` | `plan`, `sync` | Also removes music that jacket didn't put there |
 | `--no-artwork` | `sync` | Leaves covers out |
@@ -38,6 +41,15 @@ permalink: /reference/commands/
 | `--json` | `diagnose` | Prints the report as JSON |
 | `--anonymous` | `diagnose` | Leaves out the serial number, the GUID and the volume's name |
 | `--home <folder>` | all | Where backups, work files and the library cache go |
+
+## Signing in to Navidrome
+
+The command line doesn't use the app's sign-in. It reads these environment variables, so that nothing secret ends up in the list of processes:
+
+| Variable | Holds |
+| -------- | ----- |
+| `JACKET_NAVIDROME_USER`, `JACKET_NAVIDROME_PASSWORD` | User name and password |
+| `JACKET_NAVIDROME_API_KEY` | An API key, instead of the two |
 
 ## Exit status
 

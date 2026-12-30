@@ -1,7 +1,7 @@
 ---
 title: Use the command line
 icon: mdi:console
-order: 5
+order: 6
 createTime: 2026/12/29 00:30:00
 permalink: /guides/command-line/
 ---
@@ -48,5 +48,17 @@ jacket-cli eject /Volumes/IPOD
 ```
 
 <kbd>Ctrl</kbd>+<kbd>C</kbd> stops after the current song.
+
+## From Navidrome
+
+Give an address instead of the folder. Without `--only` and `--playlist` you get everything, including your own playlists and the favorites:
+
+```shell
+export JACKET_NAVIDROME_USER=marlow
+read -rs "JACKET_NAVIDROME_PASSWORD?Password: " && export JACKET_NAVIDROME_PASSWORD
+jacket-cli plan /Volumes/IPOD https://music.example.org --playlist Favorites
+```
+
+Add `--report-plays` to `sync` to send plays and ratings back. [Sync from Navidrome](navidrome.md) explains what that covers.
 
 All commands and options are in the [reference](../reference/commands.md).
