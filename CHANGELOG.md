@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/SpechtLabs/jacket/compare/v0.1.2...v0.1.3) (2026-12-31)
+
+
+### Features
+
+* sync from Navidrome, with playlists, favorites and plays ([#23](https://github.com/SpechtLabs/jacket/issues/23)) ([662f65f](https://github.com/SpechtLabs/jacket/commit/662f65fe30806a09f7a8ca2824057357d29053e3))
+
 ## [0.1.2](https://github.com/SpechtLabs/jacket/compare/v0.1.1...v0.1.2) (2026-12-30)
 
 
