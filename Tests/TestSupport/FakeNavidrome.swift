@@ -7,8 +7,8 @@ import Network
 public final class FakeNavidrome: @unchecked Sendable {
     public struct Call: Sendable { public let name: String, parameters: [String: String], target: String, range: String? }
     public struct Playlist: Sendable {
-        public var id: String, name: String, owner: String, files: [String]
-        public init(id: String, name: String, owner: String, files: [String]) { self.id = id; self.name = name; self.owner = owner; self.files = files }
+        public var id: String, name: String, owner: String, isPublic: Bool, files: [String]
+        public init(id: String, name: String, owner: String, isPublic: Bool = false, files: [String]) { self.id = id; self.name = name; self.owner = owner; self.isPublic = isPublic; self.files = files }
     }
 
     // One after the other: a serial queue gets a thread even if the tests keep all others waiting.
@@ -20,11 +20,13 @@ public final class FakeNavidrome: @unchecked Sendable {
 
     // What a test can set. Files are named by their place in the folder.
     private var _user: (name: String, password: String)?, _apiKey: String?, _playlists: [Playlist] = [], _starred: [String] = []
-    private var _isDown = false, _isScanning = false, _lostAnswers = 0, _knowsRanges = true, _scans = 1
+    private var _isDown = false, _isScanning = false, _lostAnswers = 0, _knowsRanges = true, _hidesName = false, _scans = 1
     private var plays: [String: [Int64]] = [:], ratings: [String: Int] = [:]
     private func locked<T>(_ body: () -> T) -> T { lock.withLock(body) }
     /// Who may come in. Nil lets everybody in, like a proxy that knows who it is.
     public var user: (name: String, password: String)? { get { locked { _user } } set { locked { _user = newValue } } }
+    /// Who a proxy says it is, and whose the API key is. The account is an admin and sees everybody's playlists.
+    public static let proxied = "marlow"
     public var apiKey: String? { get { locked { _apiKey } } set { locked { _apiKey = newValue } } }
     public var playlists: [Playlist] { get { locked { _playlists } } set { locked { _playlists = newValue } } }
     /// The newest one last.
@@ -34,6 +36,8 @@ public final class FakeNavidrome: @unchecked Sendable {
     /// So many scrobbles are counted, but the connection breaks before the answer.
     public var lostAnswers: Int { get { locked { _lostAnswers } } set { locked { _lostAnswers = newValue } } }
     public var knowsRanges: Bool { get { locked { _knowsRanges } } set { locked { _knowsRanges = newValue } } }
+    /// It doesn't say whose account this is.
+    public var hidesName: Bool { get { locked { _hidesName } } set { locked { _hidesName = newValue } } }
     public var calls: [Call] { locked { log } }
     public func forgetCalls() { locked { log = [] } }
     public func times(_ file: String) -> [Int64] { locked { plays[id(file)] ?? [] } }
@@ -115,12 +119,17 @@ public final class FakeNavidrome: @unchecked Sendable {
         switch name {
         case "ping": return json([:])
         case "getScanStatus": return json(["scanStatus": ["scanning": _isScanning, "count": 1, "lastScan": "2030-01-01T00:00:\(_scans)Z"]])
-        case "getUser": return json(["user": ["username": _user?.name ?? "me"]])
+        case "getUser":
+            let name = _user?.name ?? Self.proxied
+            return p["username"]?.lowercased() == name.lowercased() ? json(["user": ["username": name]]) : failure(50, "User is not authorized for the given operation")
+        case "getUsers":
+            if _hidesName { return failure(0, "Internal error") }
+            return json(["users": ["user": [["username": _user?.name ?? Self.proxied, "adminRole": true]]]])
         case "search3":
             let all = songs(), from = Int(p["songOffset"] ?? "0")!
             return json(["searchResult3": ["song": Array(all.dropFirst(from).prefix(Int(p["songCount"] ?? "20")!))]])
         case "getStarred2": return json(["starred2": ["song": songs().filter { $0["starred"] != nil }]])
-        case "getPlaylists": return json(["playlists": ["playlist": _playlists.map { ["id": $0.id, "name": $0.name, "owner": $0.owner, "songCount": $0.files.count] }]])
+        case "getPlaylists": return json(["playlists": ["playlist": _playlists.map { l in ["id": l.id, "name": l.name, "owner": l.owner, "songCount": l.files.count].merging(l.isPublic ? ["public": true] : [:]) { $1 } as [String: Any] }]])
         case "getPlaylist":
             guard let l = _playlists.first(where: { $0.id == p["id"] }) else { return failure(70, "not found") }
             let all = Dictionary(uniqueKeysWithValues: songs().map { ($0["id"] as! String, $0) })

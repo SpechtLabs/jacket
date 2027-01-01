@@ -199,6 +199,13 @@ public final class NavidromeClient: Sendable {
         return a.serverVersion?.split(separator: " ").first.map(String.init) ?? ""
     }
 
+    /// Who the server takes us for. With a proxy or an API key only the server knows. `getUsers` lists just oneself there, while
+    /// `getUser` refuses unless the name is right already.
+    func accountName() throws -> String {
+        guard let all = try call("getUsers").users?.user, all.count == 1, let name = all[0].username, !name.isEmpty else { throw NavidromeError.refused("It didn't say whose account this is.") }
+        return name
+    }
+
     /// The server behind what somebody typed, and whether it wants a sign-in. Without a scheme, http has its turn only if https
     /// doesn't answer at all.
     public static func find(_ text: String) throws -> (address: URL, needsSignIn: Bool) {
@@ -245,11 +252,12 @@ struct Answer: Decodable {
     struct Lists: Decodable { let playlist: [List]? }
     struct Scan: Decodable { let scanning: Bool, count: Int?, lastScan: String? }
     struct User: Decodable { let username: String? }
+    struct Users: Decodable { let user: [User]? }
     let status: String, type: String?, serverVersion: String?, error: Failure?
-    let searchResult3: Songs?, starred2: Songs?, playlists: Lists?, playlist: List?, scanStatus: Scan?, user: User?, song: Song?
+    let searchResult3: Songs?, starred2: Songs?, playlists: Lists?, playlist: List?, scanStatus: Scan?, users: Users?, song: Song?
 }
 
-struct List: Decodable { let id: String, name: String, owner: String?, songCount: Int?, entry: [Song]? }
+struct List: Decodable { let id: String, name: String, owner: String?, `public`: Bool?, songCount: Int?, entry: [Song]? }
 
 struct Song: Codable, Hashable {
     struct Name: Codable, Hashable { let name: String? }
