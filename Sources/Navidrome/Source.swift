@@ -128,13 +128,14 @@ public struct NavidromeSource: Sendable {
 
     /// The favourite songs first, then the playlists by name.
     private func playlists(_ paths: [String: String]) throws -> [LibraryPlaylist] {
-        let user = (try? client.call("getUser", client.account.userParameter).user?.username) ?? nil
+        let me = try client.accountName()
         let starred = (try client.call("getStarred2").starred2?.song ?? []).sorted { ($0.starred ?? "", $0.id) > ($1.starred ?? "", $1.id) }
-        let lists = try client.call("getPlaylists").playlists?.playlist ?? []
+        // An admin gets everybody's, private ones too. Those are nobody else's business.
+        let lists = (try client.call("getPlaylists").playlists?.playlist ?? []).filter { $0.owner == me || $0.public == true }
         let entries = try Self.many(lists.map(\.id), width: 6) { [client] id -> [String]? in
             do { return (try client.call("getPlaylist", [("id", id)]).playlist?.entry ?? []).compactMap { paths[$0.id] } } catch NavidromeError.notFound { return nil }
         }
-        let all = zip(lists, entries).compactMap { l, e in e.map { LibraryPlaylist(id: l.id, name: l.name, sharedBy: l.owner.flatMap { user == nil || $0 == user ? nil : $0 }, tracks: $0) } }
+        let all = zip(lists, entries).compactMap { l, e in e.map { LibraryPlaylist(id: l.id, name: l.name, sharedBy: l.owner == me ? nil : l.owner ?? "somebody else", tracks: $0) } }
         return [LibraryPlaylist(id: LibraryPlaylist.favoritesID, name: "Favorites", tracks: starred.compactMap { paths[$0.id] })]
             + all.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -166,8 +167,6 @@ public struct NavidromeSource: Sendable {
 }
 
 extension NavidromeAccount {
-    /// `getUser` wants a name although it only ever answers about oneself.
-    var userParameter: [(String, String)] { if case .token(let user, _, _) = signIn { [("username", user)] } else { [("username", "me")] } }
     /// The page about an album in Navidrome's own interface.
     public func page(ofAlbum id: String) -> URL? { URL(string: address.absoluteString + "/app/#/album/\(id)/show") }
 }

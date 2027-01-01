@@ -94,11 +94,31 @@ let first = "Ünits/First (2001)/", second = "Ünits/Second (2002)/"
     @Test func listsPlaylists() async throws {
         let b = try Bench()
         b.server.starred = [first + "01 - First 1.flac", second + "02 - Second 2.flac"]
-        b.server.playlists = [.init(id: "p2", name: "Tea time", owner: me, files: ["Solo/Singles/Loose.mp3", first + "03 - First 3.flac", "Solo/Singles/Loose.mp3"]), .init(id: "p1", name: "Night", owner: "ines", files: [second + "01 - Second 1.flac"])]
+        b.server.playlists = [.init(id: "p2", name: "Tea time", owner: me, files: ["Solo/Singles/Loose.mp3", first + "03 - First 3.flac", "Solo/Singles/Loose.mp3"]), .init(id: "p1", name: "Night", owner: "ines", isPublic: true, files: [second + "01 - Second 1.flac"])]
         let l = try await b.scan().playlists
         #expect(l.map(\.name) == ["Favorites", "Night", "Tea time"] && l.map(\.sharedBy) == [nil, "ines", nil])
         #expect(l[0].tracks == ["Ünits/Second/02 - Second 2.flac", "Ünits/First/01 - First 1.flac"], "the newest star first")
         #expect(l[2].tracks == ["Solo/Singles/Loose.mp3", "Ünits/First/03 - First 3.flac", "Solo/Singles/Loose.mp3"])
+    }
+
+    /// To an admin the server lists everybody's playlists, whichever way one signs in.
+    @Test(arguments: ["password", "key", "proxy"]) func leavesPrivatePlaylistsOfOthersAlone(_ way: String) async throws {
+        let b = try Bench(), one = first + "01 - First 1.flac"
+        b.server.playlists = [.init(id: "mine", name: "Tea time", owner: me, files: [one]), .init(id: "private", name: "Diary", owner: "ines", files: [one]), .init(id: "open", name: "Party", owner: "ines", isPublic: true, files: [one])]
+        var account = b.account
+        if way == "key" { b.server.apiKey = "k3y"; account.signIn = .apiKey("k3y") }
+        if way == "proxy" { b.server.user = nil; account.signIn = .none }
+        let l = try await NavidromeSource(account, cache: nil).scan().playlists
+        #expect(l.map(\.name) == ["Favorites", "Party", "Tea time"] && l.map(\.sharedBy) == [nil, "ines", nil])
+        #expect(!b.server.calls.contains { $0.parameters["id"] == "private" }, "doesn't even look inside")
+    }
+
+    /// Without the name all could be somebody else's, and without any the iPod would lose its own.
+    @Test func doesNotGuessWhosePlaylistsTheyAre() async throws {
+        let b = try Bench()
+        b.server.playlists = [.init(id: "p", name: "Tea time", owner: me, files: [first + "01 - First 1.flac"])]
+        b.server.hidesName = true
+        await #expect(throws: NavidromeError.self) { try await b.scan() }
     }
 
     @Test func editionsWithTheSameNameStayApart() throws {

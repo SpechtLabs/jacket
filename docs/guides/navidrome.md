@@ -24,7 +24,7 @@ The first look at a large library takes a moment, because jacket reads the begin
 
 ## Take playlists along
 
-**Playlists** in the sidebar lists yours, with **Favorites** at the top: the songs you gave a heart or a star, newest first. Yours are ticked to begin with. Playlists that others share with you aren't.
+**Playlists** in the sidebar lists yours, with **Favorites** at the top: the songs you gave a heart or a star, newest first. Yours are ticked to begin with. Playlists that others made public say whose they are and aren't ticked. Private ones of others don't appear, even if your account is an admin.
 
 ![The playlists, with ticks and with marks on those that change](/images/playlists-light.png)
 
