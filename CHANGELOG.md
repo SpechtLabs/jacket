@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/SpechtLabs/jacket/compare/v0.1.3...v0.1.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* leave other people's playlists out of the Navidrome library ([#26](https://github.com/SpechtLabs/jacket/issues/26)) ([4a7b4df](https://github.com/SpechtLabs/jacket/commit/4a7b4df571792dbcf7da2893c03aaad9a77661f4))
+
 ## [0.1.3](https://github.com/SpechtLabs/jacket/compare/v0.1.2...v0.1.3) (2026-12-31)
 
 
